@@ -35,6 +35,7 @@ them, and are not rules here.
 |------|----------|
 | `requirements/` | The boilerplate's own specification: `fsd/` holds every revision as `- V<n>.md`. |
 | `devtools/checks/` | The checks the hooks and the local CI run, and their self-tests. |
+| `devtools/skills/` | The scripts the book plugin's skills run (`/book:raise`'s `next_id.py`, `/book:check-guides`' `guides_check.py`, ...), and their self-tests. |
 | `devtools/factory/` | The Book CLI (`factory.py`, run as `python devtools/book.py <command>`), the guard (`hooks/`), the settings loader and the Book's defaults (`book_config.py`, `book-defaults*`), and the template `book init` copies (`book-template/`, with the stack and host packs). |
 | `.claude/` | The hook settings, the book plugin's pin, and the Book's rules files (`book/`): the Book's skills and agents are the plugin's. |
 | `tests/` | Only [`tests/CLAUDE.md`](tests/CLAUDE.md): the self-tests sit beside the code they test. |

@@ -7,7 +7,7 @@
 # Bump `version` (semver, the same as factory.toml's book_version) with any change here, in
 # skeletons/ or in packs/; a copied Book carries the version it came from.
 
-version = "1.6.8"
+version = "1.7.0"
 
 # The guard hook's matcher must cover every tool it judges (N2).
 guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Read",
@@ -63,6 +63,8 @@ book = [
   "devtools/checks/check-commit-msg.py", "devtools/checks/check-code-rules.py", "devtools/checks/check-skills.py",
   "devtools/checks/task-evidence.py", "devtools/checks/test-trend.py", "devtools/checks/ledger_ids.py", "devtools/checks/requirements_register.py", "devtools/checks/run-self-tests.py",
   "devtools/checks/test_checks.py", "devtools/checks/ci-local.sh",
+  # the book plugin's skill scripts: from plugin 1.0.0 the plugin ships none, and its skills run these
+  "devtools/skills/*.py", "devtools/skills/*.ps1",
 ]
 
 # T files: the target path = its skeleton in skeletons/. {{name}}-style values come from the parameter file.

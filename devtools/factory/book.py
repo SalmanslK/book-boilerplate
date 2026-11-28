@@ -1075,7 +1075,7 @@ def run_existing(ctx: Context) -> list[Line]:
             jobs.append((label, command, CHECK_SECONDS))
     if ctx.self_tests:
         folders = (ctx.config.get("commands") or {}).get("self_tests") or [
-            "devtools/factory", "devtools/factory/hooks", "devtools/checks"]
+            "devtools/factory", "devtools/factory/hooks", "devtools/checks", "devtools/skills"]
         for folder in folders:
             jobs.append((f"run-self-tests.py {folder}", ["devtools/checks/run-self-tests.py", folder], SELF_TEST_SECONDS))
     else:

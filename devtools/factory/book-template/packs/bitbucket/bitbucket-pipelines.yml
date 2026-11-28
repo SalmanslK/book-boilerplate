@@ -482,6 +482,7 @@ definitions:
           - python3 -m unittest discover -s devtools/factory/hooks -p "test_*.py" -v
           - python3 -m unittest discover -s devtools/factory -p "test_*.py" -v
           - python3 -m unittest discover -s devtools/checks -p "test_*.py" -v
+          - python3 -m unittest discover -s devtools/skills -p "test_*.py" -v
 
     # Meant as a second layer, not the gate: this step runs from the pull request's own copy of this
     # file, so a PR can edit or drop it, and a PR whose destination has no AI tools yet judges itself.

@@ -104,7 +104,7 @@ integration = ""
 # The folder of the integration tests (tests/App.IntegrationTests), and the filter for their in-process half.
 integration_project = ""
 integration_filter = ""
-self_tests = ["devtools/factory/hooks", "devtools/factory", "devtools/checks"]
+self_tests = ["devtools/factory/hooks", "devtools/factory", "devtools/checks", "devtools/skills"]
 
 [checks]
 # A fix commit's id: a defect or question id; the [jira] project key is added when set.

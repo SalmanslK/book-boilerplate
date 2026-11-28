@@ -166,7 +166,7 @@ echo "$ai_line" >> "$summary"
 # side by side. run-self-tests.py checks the count against discovery and fails on "Ran 0 tests" or a skip.
 if [ -z "$carried" ] || printf '%s\n' "$delta" | grep -qE '^(devtools|\.githooks)/'; then
     step "Self-tests"
-    for folder in devtools/factory/hooks devtools/factory devtools/checks; do
+    for folder in devtools/factory/hooks devtools/factory devtools/checks devtools/skills; do
         name="$(printf '%s' "$folder" | tr '/' '-')"
         if $py devtools/checks/run-self-tests.py "$folder" > "$work/self-tests-$name.txt" 2>&1; then
             tail -n 3 "$work/self-tests-$name.txt"
