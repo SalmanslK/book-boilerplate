@@ -1060,10 +1060,15 @@ def run_existing(ctx: Context) -> list[Line]:
     lines = []
     base = ctx.config.get("base_ref", "origin/dev")
     fetched = ctx.git("rev-parse", "--verify", "-q", base)[0] == 0
+    remote = base.split("/", 1)[0] if "/" in base else ""
+    # Book D110: a new repository before its first push has no remote, so no base to compare against yet.
+    no_remote = bool(remote) and not fetched and remote not in ctx.git("remote")[1].split()
     jobs = []
     for label, command, not_applicable in existing_checks(ctx):
         if not_applicable:
             lines.append(Line(NA, label, not_applicable, "E"))
+        elif "--base" in command and no_remote:
+            lines.append(Line(NA, label, f"no {remote} remote yet, so {base} cannot exist; runs after the first push", "E"))
         elif "--base" in command and not fetched:
             lines.append(Line(COULD_NOT, label, f"{base} is not fetched - run `git fetch origin`", "E"))
         else:

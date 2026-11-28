@@ -69,6 +69,8 @@ the documents init wrote from skeletons, plans, ledgers, `requirements/`.
 What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed).
 
+**1.6.8** (book plugin v0.9.0): the pin moves to v0.9.0, the plugin release that works on any codebase. Its `/book:setup` fetches this release into a repository that has no Book and installs it there; in a repository without a Book every other skill offers `/book:setup` instead of failing. `plugin_min` stays 0.8.0: nothing in the Book needs the new plugin. One fix (D110): before a new repository's first push, `book verify` takes the protected-paths check as N/A, not COULD NOT CHECK, so a new Book can be READY. A 1.6.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
 **1.6.7** (book plugin v0.8.0, unchanged): two fixes for a new Book. `book verify` takes the requirements register (`docs/requirements/<module>.md`) as the record of the requirements, where it asked a 1.6 Book for the retired matrix and so never said READY (D108). A new repository can make its first commit with the hooks on: before the first push the protected-paths check has no base to compare and says so, where it refused (D109). A 1.6.6 project upgrades with `book upgrade --apply`; nothing is done by hand.
 
 **1.6.6** (book plugin v0.8.0, unchanged): one fix. `book sync-plan` left `docs/archive/` in its delta set, so a closed defect or an answered question made the sync re-read history; it now leaves the archive out and says so. A 1.6.5 project upgrades with `book upgrade --apply`; nothing is done by hand.
@@ -108,7 +110,7 @@ step, `python devtools/checks/check-rules.py --write`, committed. A 1.6.0 projec
   `CLAUDE.md`, or `[book] declined`, then take the entry out.
 - **The drift check.** `devtools/factory/book-files.lock` records the Book's files as the upgrade wrote them;
   check-book fails a commit that changes one (`[book] drift_accepted` makes it a warning, with a reason).
-- **Move the plugin pin** to `ref = "v0.8.0"` where the upgrade did not (verify N16 says so).
+- **Move the plugin pin** to `ref = "v0.9.0"` where the upgrade did not (verify N16 says so).
 - **A pack's optional document** the project does not keep: `[book] skip_skeletons = ["docs/ui-standard.md"]`,
   and neither verify nor the upgrade asks for it again.
 - **While a CONFLICT is left** `book_version` stays 1.5.x (`[book] pending_merge`, as in 1.5.1): the move is

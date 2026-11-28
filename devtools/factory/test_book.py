@@ -743,11 +743,21 @@ class ExistingChecks(BookCase):
         called = {c[1] for c in runner.calls if c[0] != "git"}
         for script in ("check-book.py", "check-rules.py", "gen-task-rollup.py", "check-private-data.py", "run-self-tests.py"):
             self.assertIn(f"devtools/checks/{script}", called)
-        # origin/dev is not fetched in a fresh repository: the base checks could not run, and are not passed.
+        # A repository with no origin remote yet has no base to compare: not applicable, and it says why.
         protected = next(l for l in lines if l.element == "check-protected-paths.py")
-        self.assertEqual(protected.status, book.COULD_NOT)
+        self.assertEqual(protected.status, book.NA)
+        self.assertIn("no origin remote yet", protected.detail)
         # No pipeline file, no src/: not applicable, not passed either.
         self.assertEqual(next(l for l in lines if l.element == "check-pipeline.py").status, book.NA)
+
+    def test_a_remote_whose_base_is_not_fetched_could_not_check(self):
+        # A remote exists, so its base can be fetched: the base checks could not run, and are not passed.
+        self.scripts()
+        git(self.root, "remote", "add", "origin", "https://example.invalid/project.git")
+        lines = book.run_existing(self.ctx(FakeRunner()))
+        protected = next(l for l in lines if l.element == "check-protected-paths.py")
+        self.assertEqual(protected.status, book.COULD_NOT)
+        self.assertIn("is not fetched", protected.detail)
 
     def test_a_failing_check_is_wrong_and_a_timeout_could_not_check(self):
         self.scripts()
