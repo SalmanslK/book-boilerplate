@@ -139,3 +139,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D108** — `book verify` asked a 1.6 Book for the retired traceability matrix, so a new Book was never READY. Fixed in v1.6.7.
 - **D109** — a new repository could not make its first commit: the protected-paths check needed `origin/dev` before any push. Fixed in v1.6.7.
 - **D110** — `book verify` could not say READY before a new repository's first push: it wanted `origin/dev` fetched when there was no remote. Fixed in v1.6.8.
+- **D111** — a new Book's self-tests failed: three comments in `devtools/skills/` cited ids its empty ledger does not define. Fixed in v1.7.1.

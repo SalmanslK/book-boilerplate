@@ -9,7 +9,7 @@ links may still use — check-book.py catches the links that break today, this
 catches the heading change itself, so a deliberate rename is a decision rather
 than an accident. New headings are fine and are not reported.
 
---claims also proves that every id (D12, Q4, PROJ-310, FSD-ACCEPT-R01), link
+--claims also proves that every id (`D12`, `Q4`, `PROJ-310`, `FSD-ACCEPT-R01`), link
 target and number in the changed files survived, counted across all of them
 together, so a passage moved or merged from one changed file into another is not
 a loss. It cannot tell that a reworded sentence still means the same: a passage

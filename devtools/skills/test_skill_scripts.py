@@ -257,7 +257,7 @@ class NextIdTests(RepoTestCase):
         self.assertIn("next Q: Q8  (highest Q7, on working tree)", out)
 
     def test_an_id_mentioned_loosely_does_not_count_and_ties_go_to_the_first_source(self):
-        # A text whose loose bound (D9 in prose) is high but whose ledger rows are not must not win.
+        # A text whose loose bound (`D9` in prose) is high but whose ledger rows are not must not win.
         self.repo.git("checkout", "-q", "-b", "chore/notes")
         self.repo.write("docs/defects.md", "## Open\n\nSee D9 in the notes.\n\n| Id | Sev |\n|---|---|\n| D3 | 🔵 |\n")
         self.repo.commit()

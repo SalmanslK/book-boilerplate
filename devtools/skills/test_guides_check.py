@@ -79,7 +79,7 @@ class GuidesCheckTests(RepoTestCase):
             'group.MapGet("/", List);\ngroup.MapPost("/", Add);\nreturn Error.Conflict("Farm.InUse", "in use");\n'
             'return Error.NotFound("Farm.Hidden", "x");\nCode = "Outbox.Full";\n'
             # A code held in a constant named for a code, or for its own last part, counts; a dotted name that is
-            # not a code does not, though a guide naming it is not wrong either (D38).
+            # not a code does not, though a guide naming it is not wrong either (Book D38).
             'public const string ErrorCode = "Farm.Taken";\nprivate const string ApplicationName = "Widget.App";\n'
             'public const string Moved = "Farm.Moved";\nstatic readonly string Locked = "Farm.Locked";\n',
         "src/App.API/Configuration/Health.cs": 'app.MapGet("/health/live", () => Results.Ok());\n',
