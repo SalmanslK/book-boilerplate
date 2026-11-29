@@ -638,6 +638,18 @@ class EachCheck(BookCase):
         self.write(".claude/skills/publish-guides/Publish-FeGuidesToDrive.ps1", "param([string]$FolderId = 'F2')\n")
         self.assertFails(book.n17_drive_folder)
 
+    def test_n17_from_v170_reads_the_script_in_devtools_skills(self):
+        # Book D112: from 1.7.0 the publisher is the Book's devtools/skills/ copy; N17 read only the old path.
+        (self.root / ".claude/skills/publish-guides/SKILL.md").unlink()
+        (self.root / ".claude/skills/publish-guides/Publish-FeGuidesToDrive.ps1").unlink()
+        self.write("devtools/factory/factory.toml",
+                   FACTORY_TOML.replace('env_prefix = "ACME_"\n', 'env_prefix = "ACME_"\npacks = ["fe-guides"]\n'))
+        good = "param([string]$FolderId)\nif (-not $FolderId) { $FolderId = book config fe_guides.drive_folder_id }\n"
+        self.write("devtools/skills/Publish-FeGuidesToDrive.ps1", good)
+        self.assertPasses(book.n17_drive_folder)
+        self.write("devtools/skills/Publish-FeGuidesToDrive.ps1", "param([string]$FolderId = 'F2')\n" + good)
+        self.assertFails(book.n17_drive_folder)
+
     def test_n18_private_settings_names_only(self):
         self.assertPasses(book.n18_private_settings)
         self.assertFails(book.n18_private_settings, book.TO_FILL, private={"file": "absent", "keys": {}})

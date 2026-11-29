@@ -69,6 +69,8 @@ the documents init wrote from skeletons, plans, ledgers, `requirements/`.
 What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed).
 
+**1.7.2** (book plugin v1.0.2): one fix (D112). The shared approvals in `.claude/settings.json` let a session write a file or run a program without asking: `git diff`, `git log` and `git show` with `--output`, `git fetch --upload-pack`, `git grep -O`, `defects classify --apply`, `pdftotext` to a file. Open rules now end at a word (`git diff *`), the commands that may write are exact, and `ask` rules hold the flags that write or run a program; `devtools/skills/test_skill_permissions.py` matches commands against the rules as Claude Code does. `book verify`'s Drive folder check (N17) reads the guide publisher in `devtools/skills/`. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is.
+
 **1.7.1** (book plugin v1.0.1): one fix (D111). A new Book's self-tests failed, so `book verify` could not say READY: three comments in `devtools/skills/` cited ids that a new project's ledger does not define. Plugin v1.0.1 installs this release and deletes its downloaded copy in a way that works on Windows. A 1.7.0 project upgrades with `book upgrade --apply`; nothing is done by hand.
 
 **1.7.0** (book plugin v1.0.0): the skills' scripts move into the Book. The book plugin from 1.0.0 holds no script and pre-approves nothing beyond reading files; its eight scripts (`next_id.py`, `guides_check.py`, `permission_map.py`, the four FSD and ledger helpers and `Publish-FeGuidesToDrive.ps1`) are now `devtools/skills/`, with their self-tests, run by `[commands] self_tests` and the local CI like the others. `.claude/settings.json` gains `permissions.allow`: the read-only commands the skills run (`git log`, `git diff`, the Book's reports and checks), so a skill does not stop to ask for them. It applies to every session, so it holds nothing that changes a file, a branch, a review verdict or anything outside the repository, and `devtools/skills/test_skill_permissions.py` keeps it so: those steps ask. A 1.6 project upgrades with `/book:upgrade`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is. `plugin_min` stays 0.8.0, and plugin 0.9.0 still works with this Book.
@@ -114,7 +116,7 @@ step, `python devtools/checks/check-rules.py --write`, committed. A 1.6.0 projec
   `CLAUDE.md`, or `[book] declined`, then take the entry out.
 - **The drift check.** `devtools/factory/book-files.lock` records the Book's files as the upgrade wrote them;
   check-book fails a commit that changes one (`[book] drift_accepted` makes it a warning, with a reason).
-- **Move the plugin pin** to `ref = "v1.0.1"` where the upgrade did not (verify N16 says so).
+- **Move the plugin pin** to `ref = "v1.0.2"` where the upgrade did not (verify N16 says so).
 - **A pack's optional document** the project does not keep: `[book] skip_skeletons = ["docs/ui-standard.md"]`,
   and neither verify nor the upgrade asks for it again.
 - **While a CONFLICT is left** `book_version` stays 1.5.x (`[book] pending_merge`, as in 1.5.1): the move is

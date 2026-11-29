@@ -881,8 +881,12 @@ def n17_drive_folder(ctx: Context) -> list[Line]:
     script = ctx.text(".claude/skills/publish-guides/Publish-FeGuidesToDrive.ps1")
     if skill is not None and is_rename_stub(skill.encode("utf-8")):
         skill = None  # a stub kept from v1.4.x only points at /book:publish-guides
-    if "fe-guides" not in installed_packs(ctx.config) and skill is None and script is None:
+    pack = "fe-guides" in installed_packs(ctx.config)
+    if not pack and skill is None and script is None:
         return [Line(NA, name, "no fe-guides pack")]
+    if pack and script is None:
+        # Book D112: from 1.7.0 the script is the Book's devtools/skills/ copy, in every Book; held here with the pack.
+        script = ctx.text("devtools/skills/Publish-FeGuidesToDrive.ps1")
     folder_id = str((ctx.config.get("fe_guides") or {}).get("drive_folder_id") or "")
     if FILL.search(folder_id):
         return [Line(TO_FILL, name, "[fe_guides] drive_folder_id in factory.toml: the FE team's existing Drive "
