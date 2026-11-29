@@ -1,5 +1,5 @@
 """
-Self-tests for the book plugin's skill scripts: /book:sync-sources' heading_guard.py and id_status.py,
+Self-tests for the scripts the book plugin's skills run (the Book's own from 1.7.0): /book:sync-sources' heading_guard.py and id_status.py,
 /book:raise's next_id.py.
 
     python devtools/checks/run-self-tests.py devtools/skills

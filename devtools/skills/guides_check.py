@@ -117,7 +117,7 @@ def grep(repo: Path, ref: str, files: list[str], *args: str) -> str:
 
 
 def project_root(given: str | None) -> Path:
-    """REPO if given, else the git top level of the current directory: the script runs from the plugin's folder."""
+    """REPO if given, else the git top level of the current directory: the project's root, where the skill runs it."""
     if given:
         return Path(given).resolve()
     try:

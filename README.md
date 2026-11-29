@@ -69,6 +69,8 @@ the documents init wrote from skeletons, plans, ledgers, `requirements/`.
 What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed).
 
+**1.7.3** (book plugin v1.0.3): one fix (D113). The 1.7.2 approvals still let a session run a program or write elsewhere without asking (`git grep -rO<program>`, `git fetch origin +dev:main`, `dotnet build -p:OutputPath=…`), because a list of a command's dangerous flags is never complete. Such a command is now approved in its exact forms only, or not at all: `git grep`, `dotnet build` and `dotnet test` ask, `git fetch` is approved as `git fetch origin`, the self-tests by their four folders, and the plugin's skills search with the Grep tool. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is.
+
 **1.7.2** (book plugin v1.0.2): one fix (D112). The shared approvals in `.claude/settings.json` let a session write a file or run a program without asking: `git diff`, `git log` and `git show` with `--output`, `git fetch --upload-pack`, `git grep -O`, `defects classify --apply`, `pdftotext` to a file. Open rules now end at a word (`git diff *`), the commands that may write are exact, and `ask` rules hold the flags that write or run a program; `devtools/skills/test_skill_permissions.py` matches commands against the rules as Claude Code does. `book verify`'s Drive folder check (N17) reads the guide publisher in `devtools/skills/`. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is.
 
 **1.7.1** (book plugin v1.0.1): one fix (D111). A new Book's self-tests failed, so `book verify` could not say READY: three comments in `devtools/skills/` cited ids that a new project's ledger does not define. Plugin v1.0.1 installs this release and deletes its downloaded copy in a way that works on Windows. A 1.7.0 project upgrades with `book upgrade --apply`; nothing is done by hand.
@@ -116,7 +118,7 @@ step, `python devtools/checks/check-rules.py --write`, committed. A 1.6.0 projec
   `CLAUDE.md`, or `[book] declined`, then take the entry out.
 - **The drift check.** `devtools/factory/book-files.lock` records the Book's files as the upgrade wrote them;
   check-book fails a commit that changes one (`[book] drift_accepted` makes it a warning, with a reason).
-- **Move the plugin pin** to `ref = "v1.0.2"` where the upgrade did not (verify N16 says so).
+- **Move the plugin pin** to `ref = "v1.0.3"` where the upgrade did not (verify N16 says so).
 - **A pack's optional document** the project does not keep: `[book] skip_skeletons = ["docs/ui-standard.md"]`,
   and neither verify nor the upgrade asks for it again.
 - **While a CONFLICT is left** `book_version` stays 1.5.x (`[book] pending_merge`, as in 1.5.1): the move is

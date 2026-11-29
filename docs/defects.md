@@ -141,3 +141,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D110** — `book verify` could not say READY before a new repository's first push: it wanted `origin/dev` fetched when there was no remote. Fixed in v1.6.8.
 - **D111** — a new Book's self-tests failed: three comments in `devtools/skills/` cited ids its empty ledger does not define. Fixed in v1.7.1.
 - **D112** — the shared approvals let a session write a file or run a program without asking (`git diff --output`, `git fetch --upload-pack`, `defects classify --apply`). Fixed in v1.7.2.
+- **D113** — the 1.7.2 approvals still let `git grep -rO<program>`, `git fetch origin +dev:main` and `dotnet build -p:OutputPath=…` through without asking. Fixed in v1.7.3.

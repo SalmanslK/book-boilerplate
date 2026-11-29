@@ -34,8 +34,8 @@ The rclone remote name. Default: gdrive.
 .PARAMETER FolderId
 The Drive folder id the guides are published to. Default: [fe_guides]
 drive_folder_id in devtools/factory/factory.toml — its one owner — read through
-`python devtools/book.py config fe_guides.drive_folder_id`, so it is never repeated here. Run from the project's root: the script lives in the book
-plugin, and the repository is the current directory's.
+`python devtools/book.py config fe_guides.drive_folder_id`, so it is never repeated here. Run from the project's root: the script is the Book's
+(devtools/skills/), and the repository is the current directory's.
 
 .PARAMETER RenameMap
 Path to a JSON object of { "<Drive title as listed>": "<guide file name without .md>" }.
