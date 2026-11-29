@@ -1,8 +1,8 @@
 """
 The status of every question (Q<n>) and defect (D<n>), read from their ledgers, and the words a line uses
 about one. One reader, imported by every tool that judges a citation: `/book:sync-sources`'s
-`id_status.py` and `/book:check-guides`'s `guides_check.py`, both in the book plugin and loading this file
-from the project they check. A copy in each would drift.
+`id_status.py` and `/book:check-guides`'s `guides_check.py`, both the Book's skill scripts in devtools/skills/
+and loading this file from the project they check. A copy in each would drift.
 
 The ledgers, as docs/CLAUDE.md writes them:
 
@@ -35,7 +35,8 @@ OPENISH = re.compile(r"still open|stays open|unanswered|not yet answered|pending
                      r"\bis open\b|\(open\)|, open\b", re.I)
 CLOSEDISH = re.compile(r"answered|closed|resolved|fixed|superseded|confirmed|reversed", re.I)
 # A closing word that is negated ("not fixed", "until … is answered") calls the id open.
-NEGATED = re.compile(r"\b(?:not|until|un)\b[^.|;]{0,25}?(?:answered|fixed|resolved|closed)", re.I)
+NEGATED = re.compile(r"\b(?:not|until)\b[^.|;]{0,25}?(?:answered|fixed|resolved|closed)"
+                     r"|\bun(?:answered|fixed|resolved|closed)\b", re.I)
 
 CLOSED = ("resolved", "superseded", "fixed")
 

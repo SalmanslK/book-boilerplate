@@ -156,6 +156,136 @@ class HeadingGuardClaimsTests(unittest.TestCase):
         self.assertEqual(lost, [("id", "D27", 1, ["a.md"])])
 
 
+class HeadingGuardGitTests(unittest.TestCase):
+    """heading_guard run for real: a ref it cannot read fails, and it reads every changed path from the root."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="heading-guard-"))
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for args in (["init", "-q"], ["config", "user.name", "T"], ["config", "user.email", "t@example.invalid"],
+                     ["config", "core.autocrlf", "false"]):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "two words.md").write_text("# Title\n\n## Kept\n\n## Gone\n", encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "Base"], cwd=self.root, check=True, capture_output=True)
+
+    def run_guard(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(HEADING_GUARD), *args], cwd=cwd or self.root, capture_output=True,
+                              text=True, encoding="utf-8")
+
+    def test_a_ref_it_cannot_read_is_no_pass(self):
+        done = self.run_guard("--since", "origin/never-fetched")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertNotIn("0 headings lost", done.stdout)
+
+    def test_the_ref_is_never_an_option(self):
+        written = self.root / "written.txt"
+        done = self.run_guard(f"--since=--output={written}")
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertFalse(written.exists())
+
+    def test_a_path_with_a_space_is_read_from_the_root_wherever_it_runs(self):
+        (self.root / "docs" / "two words.md").write_text("# Title\n\n## Kept\n", encoding="utf-8")
+        done = self.run_guard(cwd=self.root / "docs")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("LOST  docs/two words.md  ## Gone", done.stdout)
+
+
+# ---------------------------------------------------------------- fsd_diff, fsd_comments
+
+fsd_diff = load("fsd_diff", HERE / "fsd_diff.py")
+fsd_comments = load("fsd_comments", HERE / "fsd_comments.py")
+
+
+class FsdDiffTests(unittest.TestCase):
+    LINES = ["Contents", "1 Introduction ........ 3", "2.1 Users ........ 4", "\f3", "1 Introduction", "Text.",
+             "2.1 Users", "a", "b", "c", "2.2 Roles", "x"]
+
+    def test_sections_measure_the_body_not_the_contents(self):
+        spans = fsd_diff.sections(self.LINES)
+        self.assertEqual(spans["2.1"], ("Users", 4))
+        self.assertEqual(spans["2.2"], ("Roles", 2))  # a span counts its heading line
+
+    def test_body_starts_at_the_last_introduction_and_drops_page_numbers(self):
+        body = fsd_diff.body(self.LINES + ["  7  "])
+        self.assertEqual(body[0], "1 Introduction")
+        self.assertNotIn("  7  ", body)
+
+    def test_a_diff_that_failed_is_no_empty_diff(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old, new = Path(folder) / "old.txt", Path(folder) / "new.txt"
+            old.write_text("a\nb\n", encoding="utf-8")
+            new.write_text("a\nc\n", encoding="utf-8")
+            self.assertIn("+c", fsd_diff.body_diff(str(old), str(new)))
+            self.assertEqual(fsd_diff.body_diff(str(old), str(old)), "")
+            with self.assertRaises(SystemExit):
+                fsd_diff.body_diff(str(old), str(Path(folder) / "missing.txt"))
+
+
+class FsdCommentsTests(unittest.TestCase):
+    THREAD = {"commentId": "c1", "status": "OPEN",
+              "headPost": {"authorName": "BA", "modifiedTime": "2026-01-10T09:00:00Z", "content": "Why?"},
+              "replies": [{"authorName": "Dev", "modifiedTime": "2026-01-20T10:00:00Z", "content": "Because."}]}
+
+    def test_a_thread_is_as_recent_as_its_latest_reply(self):
+        self.assertEqual(fsd_comments.last_touched(self.THREAD), "2026-01-20T10:00:00Z")
+
+    def test_render_shows_the_question_and_each_reply(self):
+        text = fsd_comments.render(self.THREAD)
+        self.assertIn("### c1 [OPEN] BA", text)
+        self.assertIn("Q: Why?", text)
+        self.assertIn("-> Dev 2026-01-20T10:00: Because.", text)
+
+
+# ---------------------------------------------------------------- Publish-FeGuidesToDrive.ps1
+
+POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
+
+
+@unittest.skipUnless(POWERSHELL, "needs PowerShell, as the publisher itself does")
+class DrivePublisherTests(unittest.TestCase):
+    """The publisher parses, and its links carry no credential from the origin remote."""
+
+    SCRIPT = HERE / "Publish-FeGuidesToDrive.ps1"
+
+    def powershell(self, body: str) -> subprocess.CompletedProcess:
+        # The script runs on load, so its functions are taken from its syntax tree, never run whole.
+        prelude = ("$tokens = $null; $errors = $null; "
+                   "$ast = [System.Management.Automation.Language.Parser]::ParseFile("
+                   f"'{self.SCRIPT}', [ref]$tokens, [ref]$errors); "
+                   "if ($errors.Count) { $errors | ForEach-Object { Write-Output \"PARSE: $_\" }; exit 3 }; "
+                   "$defs = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true); "
+                   "foreach ($def in $defs) { . ([scriptblock]::Create($def.Extent.Text)) }; ")
+        return subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", prelude + body],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def test_the_script_parses(self):
+        done = self.powershell("'ok'")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_the_origin_loses_its_credentials_and_ssh_becomes_https(self):
+        cases = {"https://person@bitbucket.org/ws/repo.git": "https://bitbucket.org/ws/repo",
+                 "https://person:app-password@bitbucket.org/ws/repo.git": "https://bitbucket.org/ws/repo",
+                 "git@bitbucket.org:ws/repo.git": "https://bitbucket.org/ws/repo",
+                 "ssh://git@bitbucket.org:22/ws/repo.git": "https://bitbucket.org/ws/repo",
+                 "https://bitbucket.org/ws/repo": "https://bitbucket.org/ws/repo"}
+        for origin, expected in cases.items():
+            with self.subTest(origin):
+                done = self.powershell(f"ConvertTo-BrowseUrl -Origin '{origin}'")
+                self.assertEqual(done.stdout.strip(), expected, done.stderr)
+        done = self.powershell("ConvertTo-BrowseUrl -Origin 'C:/repos/project'")
+        self.assertNotEqual(done.returncode, 0, "a local path is no web address: the publish stops")
+
+    def test_the_fingerprint_follows_the_text(self):
+        done = self.powershell("(Get-TextFingerprint -Text 'a') + ' ' + (Get-TextFingerprint -Text 'a') + ' ' + "
+                               "(Get-TextFingerprint -Text 'b')")
+        first, again, other = done.stdout.split()
+        self.assertEqual(first, again)
+        self.assertNotEqual(first, other)
+        self.assertRegex(first, r"^[0-9a-f]{12}$")
+
+
 # ---------------------------------------------------------------- id_status
 
 QUESTIONS = ("# Questions\n\n## Still open\n\n| Q | What |\n|---|---|\n| [Q1](#q1) | x |\n\n"

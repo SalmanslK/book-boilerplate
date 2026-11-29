@@ -360,7 +360,11 @@ def n5_gitattributes(ctx: Context) -> list[Line]:
     code, out = ctx.git("check-attr", "eol", "--", *probes)
     if code != 0:
         return [Line(COULD_NOT, name, f"git check-attr answered {code}")]
-    wrong = [line.split(":")[0] for line in out.splitlines() if not line.endswith(": eol: lf")]
+    # Only check-attr's own lines, one per probe: the runner adds stderr, where a git warning (safe.directory, a
+    # CRLF notice) is no path at all.
+    values = {match.group(1): match.group(2) for line in out.splitlines()
+              if (match := re.match(r"^(.*): eol: (.*)$", line)) and match.group(1) in probes}
+    wrong = [probe for probe in probes if values.get(probe) != "lf"]
     return [Line(WRONG, name, f"not eol=lf: {sample(wrong)}")] if wrong else [Line(OK, name)]
 
 
@@ -998,7 +1002,7 @@ def n20_names(ctx: Context) -> list[Line]:
 def n22_book_files(ctx: Context) -> list[Line]:
     """The Book's own files as the Book wrote them (book-files.lock): check-book's drift check, as verify sees it."""
     name = "the Book's files are as the Book wrote them"
-    if not (ctx.root / book_config.LOCK).is_file():
+    if not (ctx.root / book_config.LOCK).is_file() and not book_config.lock_expected(ctx.root, ctx.config):
         return [Line(NA, name, f"no {book_config.LOCK} (a Book before 1.6: `book upgrade --apply` writes it)", "N22")]
     problems, warnings = book_config.drift(ctx.root, ctx.config)
     lines = [Line(WRONG, name, sample([p.split(":", 1)[0] for p in problems]), "N22")] if problems else []
@@ -1020,7 +1024,7 @@ N_CHECKS: list[tuple[str, Callable[[Context], list[Line]]]] = [
 
 def existing_checks(ctx: Context) -> list[tuple[str, list[str], str | None]]:
     """(label, script and arguments, why it does not apply) - each run as the repository runs it."""
-    base = ctx.config.get("base_ref", "origin/dev")
+    base = ctx.config.get("base_ref", book_config.DEFAULT_BASE)
     has = lambda rel: (ctx.root / rel).is_file()  # noqa: E731
     # A generator applies once there is something to generate from; a new Book has no code yet.
     endpoints = any(p.is_dir() for p in ctx.root.glob("src/*.API/Endpoints"))
@@ -1062,7 +1066,7 @@ def run_script(ctx: Context, label: str, command: list[str], timeout: int) -> Li
 
 def run_existing(ctx: Context) -> list[Line]:
     lines = []
-    base = ctx.config.get("base_ref", "origin/dev")
+    base = ctx.config.get("base_ref", book_config.DEFAULT_BASE)
     fetched = ctx.git("rev-parse", "--verify", "-q", base)[0] == 0
     remote = base.split("/", 1)[0] if "/" in base else ""
     # Book D110: a new repository before its first push has no remote, so no base to compare against yet.
@@ -1898,6 +1902,18 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
             set_book_key(config_path, PENDING_FOR, None)
             out += ["", f"Updated {len(written)}, created {len(created)} (staged); {CONFIG_RELATIVE} book_version "
                     f"{installed or 'unknown'} -> {new_version}. Review `git diff` and commit."]
+            # A file settled by hand as other than the Book's copy (merged with the project's own text, or kept
+            # removed) is drift from the lock just written: said here, not first by check-book in CI.
+            accepted = {str(e.get("file")) for e in (config.get("book") or {}).get("drift_accepted") or []
+                        if isinstance(e, dict)}
+            for rel in [r for s, r in rows if s == RESOLVED and r not in accepted]:
+                current = target / rel
+                if current.is_file() and same_text(current.read_bytes(), new_files.get(rel)):
+                    continue
+                kept_as = "kept removed" if not current.is_file() else "merged with the project's own text"
+                out.append(f"{CONFIRM} {rel}: settled by hand ({kept_as}), so check-book's drift check reports it: "
+                           "list it under [book] declined if the project now owns it, or under [book] "
+                           "drift_accepted with a reason until the Book takes the change.")
     kept = [(s, r) for s, r in rows if s in FOR_A_PERSON]
     if kept:
         out += ["", "For a person (never overwritten or deleted by upgrade):",

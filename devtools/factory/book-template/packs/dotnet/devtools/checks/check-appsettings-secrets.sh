@@ -53,11 +53,21 @@ trap 'rm -rf "$tmp"' EXIT
 findings="$tmp/findings"
 : > "$findings"
 
+# A git that fails stops the check: read as "no files", it would pass every
+# credential. quotePath off, so a name outside ASCII comes back as itself.
 if [ "$mode" = "--staged" ]; then
-    files="$(git diff --cached --name-only --diff-filter=ACM -- '*appsettings*.json' || true)"
+    files="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM -- '*appsettings*.json')" || {
+        echo "Could not list the staged settings files (git diff failed); nothing was checked." >&2
+        exit 2
+    }
 else
-    files="$(git ls-files -- '*appsettings*.json' || true)"
+    files="$(git -c core.quotePath=false ls-files -- '*appsettings*.json')" || {
+        echo "Could not list the tracked settings files (git ls-files failed); nothing was checked." >&2
+        exit 2
+    }
 fi
+unread="$tmp/unread"
+: > "$unread"
 
 if [ -z "$files" ]; then
     echo "No appsettings files to check."
@@ -72,7 +82,8 @@ printf '%s\n' "$files" | while IFS= read -r file; do
     if [ "$mode" = "--staged" ]; then
         # The staged blob, not the working tree — the hook must judge what the
         # commit would actually contain.
-        git show ":$file" > "$body" 2>/dev/null || continue
+        git show ":$file" > "$body" 2>/dev/null || { printf '  %s
+' "$file" >> "$unread"; continue; }
     else
         [ -f "$file" ] || continue
         cat "$file" > "$body"
@@ -90,9 +101,10 @@ printf '%s\n' "$files" | while IFS= read -r file; do
         printf '  %s:%s  Jwt:Key looks like a real signing key\n' "$file" "$lineno" >> "$findings"
     done || true
 
-    grep -n 'Password=' "$body" 2>/dev/null | while IFS= read -r hit; do
+    # Any casing, and Pwd: Npgsql and SqlClient take `password=`, `PASSWORD=` and `Pwd=` alike.
+    grep -niE '(password|pwd)[[:space:]]*=' "$body" 2>/dev/null | while IFS= read -r hit; do
         lineno="${hit%%:*}"
-        value="$(printf '%s' "$hit" | sed 's/.*Password=//; s/[";].*//')"
+        value="$(printf '%s' "$hit" | sed -E 's/.*([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Ww][Dd])[[:space:]]*=[[:space:]]*//; s/[";].*//')"
 
         [ "$value" = "postgres" ] && continue
 
@@ -103,9 +115,9 @@ printf '%s\n' "$files" | while IFS= read -r file; do
     # not match — it looks for Password= and this has a colon. Email:Smtp:Password
     # is the first setting of this shape, and without this rule a real SMTP
     # password would pass both checks and reach a commit.
-    grep -n '"Password"[[:space:]]*:[[:space:]]*"' "$body" 2>/dev/null | while IFS= read -r hit; do
+    grep -niE '"(password|pwd)"[[:space:]]*:[[:space:]]*"' "$body" 2>/dev/null | while IFS= read -r hit; do
         lineno="${hit%%:*}"
-        value="$(printf '%s' "$hit" | sed 's/.*"Password"[[:space:]]*:[[:space:]]*"//; s/".*//')"
+        value="$(printf '%s' "$hit" | sed -E 's/.*"([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Ww][Dd])"[[:space:]]*:[[:space:]]*"//; s/".*//')"
 
         case "$value" in
             REPLACE* | replace*) continue ;;
@@ -117,6 +129,12 @@ printf '%s\n' "$files" | while IFS= read -r file; do
         printf '  %s:%s  a settings value carries a real password\n' "$file" "$lineno" >> "$findings"
     done || true
 done
+
+if [ -s "$unread" ]; then
+    echo "Could not read these staged settings files (git show failed), so they were not checked:" >&2
+    cat "$unread" >&2
+    exit 2
+fi
 
 if [ -s "$findings" ]; then
     echo "Refusing: a real credential is present in a settings file that is committed." >&2

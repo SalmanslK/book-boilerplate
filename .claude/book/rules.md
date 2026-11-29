@@ -35,7 +35,7 @@ writing it where a person must read it before anything proceeds *is* the stop.
 |------|----------|
 | `docs/` | The documentation — owners in [Where knowledge lives](#where-knowledge-lives); closed history in `docs/archive/`. |
 | `requirements/` | **Read-only**, for every skill too: the client's documents as snapshots; the index is `requirements/read-me.txt`. `fsd/` holds every revision as `- V<n>` — **build from the highest number** (a lexical sort puts V9 above V15). Only `/book:check-sources` adds to it *[enforced: `check-protected-paths.py`, pre-commit]*. |
-| `devtools/` | Tooling, never product: the checks, the AI tools that hold a credential, and the session guard. |
+| `devtools/` | Tooling, never product: the checks, the scripts the book plugin's skills run, the AI tools that hold a credential, and the session guard. |
 | `.claude/book/` | The Book's common rules, this file among them: imported by the `CLAUDE.md` files, never edited here. |
 | `database-scripts/` | Hand-written SQL only: seed data and dated one-off data fixes, **never schema** — no `CREATE`, `ALTER` or `DROP` of a table, index, view or type *[enforced: `check-code-rules.py`, pre-commit + CI]*. |
 
@@ -69,7 +69,7 @@ the project's `CLAUDE.md`. Every doc in `docs/` and at the root has a row or a f
 | Rules to follow while working | the `CLAUDE.md` files and the Book's rules they import (`.claude/book/`) |
 | How the team uses AI tools | `AI-DEVELOPMENT-GUIDE.md` (a map, not a second rulebook) |
 | How to run and build it | `README.md` |
-| The tooling — checks, AI tools, the guard; the enforced-rules table | `devtools/README.md` |
+| The tooling — checks, skill scripts, AI tools, the guard; the enforced-rules table | `devtools/README.md` |
 
 **Is X decided?** Look under *Resolved* in `open-questions.md`, then the feature's plan. A decision found only
 in the archive, a chat or a PR thread is not in force until it is in one of those.

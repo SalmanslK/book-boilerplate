@@ -46,9 +46,7 @@ BOOK_RULES = ".claude/book/"
 def instructions(root: Path = ROOT) -> list[str]:
     """Every tracked CLAUDE.md and the Book's rules files they import (.claude/book/), root first; the
     template's packs and core are not live rules."""
-    done = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files"],
-                          capture_output=True, text=True, encoding="utf-8")
-    found = [rel for rel in done.stdout.splitlines()
+    found = [rel for rel in git_lines(root, "ls-files")
              if (rel == "CLAUDE.md" or rel.endswith("/CLAUDE.md") or (rel.startswith(BOOK_RULES) and rel.endswith(".md")))
              and not rel.startswith(TEMPLATE)]
     return sorted(found, key=lambda rel: (rel != "CLAUDE.md", rel))
@@ -77,6 +75,16 @@ def ci_text(root: Path = ROOT) -> str:
     return "\n".join(read(rel, root) for rel in files)
 
 
+def runs_guard_tests(pipelines: str, root: Path = ROOT) -> bool:
+    """CI runs the guard's self-tests: it names their folder, or it runs `[commands] self_tests` and that list
+    (the merged settings) holds it."""
+    text = live(pipelines)
+    if "devtools/factory/hooks" in text:
+        return True
+    folders = (settings(root).get("commands") or {}).get("self_tests") or []
+    return "commands.self_tests" in text and "devtools/factory/hooks" in folders
+
+
 def test_command(root: Path = ROOT) -> str:
     """`[commands] test` as CI names it: its first path (a script), or the whole command."""
     command = str((settings(root).get("commands") or {}).get("test") or "dotnet test")
@@ -101,15 +109,22 @@ def read(rel: str, root: Path = ROOT) -> str:
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
 
-def tracked(pattern: str, root: Path = ROOT) -> list[str]:
-    done = subprocess.run(["git", "-C", str(root), "ls-files", pattern], capture_output=True, text=True)
+def git_lines(root: Path, *args: str) -> list[str]:
+    """git's answer, one line each; a git that fails stops the check (no rules read is never "all intact")."""
+    done = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", *args], capture_output=True,
+                          text=True, encoding="utf-8")
+    if done.returncode != 0:
+        raise SystemExit(f"check-rules: git {' '.join(args)} failed: {done.stderr.strip()}")
     return done.stdout.splitlines()
+
+
+def tracked(pattern: str, root: Path = ROOT) -> list[str]:
+    return git_lines(root, "ls-files", pattern)
 
 
 def executable(rel: str, root: Path = ROOT) -> bool:
     """Committed with the executable bit: off Windows, git runs a hook only then."""
-    done = subprocess.run(["git", "-C", str(root), "ls-files", "-s", "--", rel], capture_output=True, text=True)
-    return done.stdout.startswith("100755 ")
+    return any(line.startswith("100755 ") for line in git_lines(root, "ls-files", "-s", "--", rel))
 
 
 def live(text: str) -> str:
@@ -205,7 +220,7 @@ def judge(marker: str, classes: set[str], pipelines: str, precommit: str,
                 problems.append("the guard is gone")
             elif "guard.py" not in settings:
                 problems.append("the guard is not wired into .claude/settings.json")
-            elif "devtools/factory/hooks" not in live(pipelines):
+            elif not runs_guard_tests(pipelines, root):
                 problems.append("CI no longer runs the guard's tests")
             else:
                 ran.append("every session")
@@ -288,6 +303,10 @@ def main() -> int:
     args = sys.argv[1:]
     sys.stdout.reconfigure(encoding="utf-8")
     found = rules()
+    if not found:
+        print("check-rules: no enforced rule found in any CLAUDE.md or .claude/book/ file - nothing to check "
+              "is a broken read, not a pass.", file=sys.stderr)
+        return 1
     broken = [r for r in found if r.problems]
     for rule in broken:
         print(f"{rule.file}:{rule.line}: {rule.text} — {'; '.join(rule.problems)}", file=sys.stderr)

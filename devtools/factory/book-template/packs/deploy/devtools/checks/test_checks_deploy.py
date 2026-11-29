@@ -6,6 +6,7 @@ Self-tests for the deploy pack's checks, beside the Book's own in test_checks.py
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -153,3 +154,46 @@ class ComposeThrowawaySettingTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- run-self-tests.py
+
+
+# ---------------------------------------------------------------- check-required-settings.sh
+
+
+@unittest.skipUnless(shutil.which("sh") and shutil.which("jq"), "needs sh and jq, as the script itself does")
+class RequiredSettingsScriptTests(unittest.TestCase):
+    """The script run for real, with a stand-in `docker` that prints a rendered Compose environment."""
+
+    SCRIPT = Path(__file__).resolve().parent / "check-required-settings.sh"
+
+    def run_script(self, settings: str, environment: dict) -> subprocess.CompletedProcess:
+        folder = Path(tempfile.mkdtemp(prefix="required-settings-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "src" / "Boilerplate.API").mkdir(parents=True)
+        (folder / "src" / "Boilerplate.API" / "appsettings.QA.json").write_text(settings, encoding="utf-8")
+        bin_dir = folder / "bin"
+        bin_dir.mkdir()
+        rendered = json.dumps({"services": {"api": {"environment": environment}}})
+        fake = bin_dir / "docker"
+        fake.write_text(f"#!/bin/sh\ncat <<'EOF'\n{rendered}\nEOF\n", encoding="utf-8", newline="\n")
+        fake.chmod(0o755)
+        env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+        return subprocess.run(["sh", str(self.SCRIPT), "QA", "compose.yaml", "compose.qa.yaml"], cwd=folder,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+
+    def test_every_replace_setting_supplied_passes(self):
+        done = self.run_script('{"Email": {"FrontendBaseUrl": "REPLACE_AT_DEPLOY_TIME"}}',
+                               {"Email__FrontendBaseUrl": "https://qa.example.invalid"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_missing_or_placeholder_setting_fails_naming_only_the_key(self):
+        done = self.run_script('{"Email": {"FrontendBaseUrl": "REPLACE"}, "Jwt": {"Key": "REPLACE"}}',
+                               {"Jwt__Key": "REPLACE_ME"})
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("MISSING      Email__FrontendBaseUrl", done.stderr)
+        self.assertIn("PLACEHOLDER  Jwt__Key", done.stderr)
+
+    def test_a_settings_file_jq_cannot_parse_is_no_pass(self):
+        # .NET accepts a comment and a trailing comma; jq does not, and its failure read as "nothing to check".
+        done = self.run_script('{\n  // a comment\n  "Email": {"FrontendBaseUrl": "REPLACE"},\n}\n', {})
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertNotIn("nothing to check", done.stdout)

@@ -102,9 +102,10 @@ SIZE_WARNING = int(book_setting("size_warning", 1500))
 def tracked_markdown(root: Path = ROOT) -> list[str]:
     """The tracked live documents still in the working tree: one deleted there is not read (a Book file's absence
     is the drift check's to name, a link to it the link check's)."""
-    out = subprocess.run(["git", "ls-files", "*.md"], cwd=root, capture_output=True, text=True,
-                         encoding="utf-8", check=True).stdout
-    return [path for path in out.splitlines() if path and not path.startswith(NOT_LIVE) and (root / path).is_file()]
+    # -z and quotePath off: a non-ASCII name comes back as stored, never C-quoted (and so never skipped).
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "ls-files", "-z", "--", "*.md"], cwd=root,
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return [path for path in out.split("\0") if path and not path.startswith(NOT_LIVE) and (root / path).is_file()]
 
 
 def unfenced_lines(text: str):

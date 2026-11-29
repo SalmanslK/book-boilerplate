@@ -218,9 +218,27 @@ def working_reader(root: Path) -> Reader:
 
 def git_reader(root: Path, spec: str) -> Reader:
     """A reader of the files `git show <spec><path>` holds: `spec` is `<ref>:` for a commit, `:` for the index."""
+    def git(*args: str) -> subprocess.CompletedProcess:
+        try:
+            return subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True,
+                                  timeout=60)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ConfigError(f"git did not answer ({type(error).__name__})") from error
+
     def read(rel: str) -> str | None:
-        done = subprocess.run(["git", "show", f"{spec}{rel}"], cwd=root, capture_output=True)
-        return done.stdout.decode("utf-8") if done.returncode == 0 else None
+        # Absent only when git says the commit (or the index) does not hold the path. Any other failure — a ref
+        # not fetched, a shallow or partial clone missing the object — is an error: read as "absent", the
+        # base's [ai_files] owners would give way to the branch's own, which could then approve itself.
+        ref = spec[:-1]
+        listed = git("ls-tree", "--name-only", ref, "--", rel) if ref else git("ls-files", "--cached", "--", rel)
+        if listed.returncode != 0:
+            raise ConfigError(f"git could not list {spec}{rel}: {listed.stderr.decode('utf-8', 'replace').strip()}")
+        if not listed.stdout.strip():
+            return None
+        done = git("show", f"{spec}{rel}")
+        if done.returncode != 0:
+            raise ConfigError(f"git could not read {spec}{rel}: {done.stderr.decode('utf-8', 'replace').strip()}")
+        return done.stdout.decode("utf-8")
     return read
 
 
@@ -333,6 +351,9 @@ def missing_imports(root: Path, rel: str) -> list[str]:
 # longer matches is drift: the project changed a file the next upgrade replaces. check-book fails on it, naming
 # where the change belongs; `[book] drift_accepted` (`{ file, reason }`) holds one, as a warning, until it moves.
 
+# The base branch when factory.toml names none (or cannot be read): one value for every tool, as the guard
+# and ci-local.sh use, so no two of them compare against different branches without saying so.
+DEFAULT_BASE = "origin/main"
 LOCK = "devtools/factory/book-files.lock"
 LOCK_EXEMPT = ("devtools/factory/book-template/",)  # the template copy is the Book's source, not run here
 
@@ -362,12 +383,35 @@ def where_it_belongs(rel: str) -> str:
             "`[book] declined` if the project now owns it")
 
 
+def lock_expected(root: Path, config: dict) -> bool:
+    """Whether the checkout should hold book-files.lock: a Book from 1.6 whose base branch or HEAD tracks it. The
+    template repository never has one; a Book that had one and lost it on a branch is caught."""
+    if not at_least((config.get("book") or {}).get("book_version"), (1, 6)):
+        return False
+    for ref in (str(config.get("base_ref") or ""), "HEAD"):
+        if not ref:
+            continue
+        try:
+            held = subprocess.run(["git", "cat-file", "-e", f"{ref}:{LOCK}"], cwd=root, capture_output=True,
+                                  timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if held.returncode == 0:
+            return True
+    return False
+
+
 def drift(root: Path, config: dict) -> tuple[list[str], list[str]]:
     """(problems, warnings): each Book-owned file whose content differs from what the Book wrote."""
     try:
         text = (root / LOCK).read_text(encoding="utf-8")
-    except OSError:
+    except FileNotFoundError:
+        if lock_expected(root, config):
+            return [f"{LOCK}: missing - a Book from 1.6 records its files there, and without it none of them is "
+                    "compared. Restore it (`git checkout -- <file>`, or `book upgrade --apply` writes it)"], []
         return [], []  # a Book older than 1.6, or the template repository itself: nothing recorded
+    except OSError as error:
+        return [f"{LOCK}: could not be read ({type(error).__name__}) - the Book's files could not be compared"], []
     try:
         locked = tomllib.loads(text).get("files") or {}
     except tomllib.TOMLDecodeError as error:

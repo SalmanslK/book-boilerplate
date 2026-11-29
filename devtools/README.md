@@ -8,6 +8,7 @@ Book CLI, the guard, and the template `book init` copies. Python 3.11+, standard
 | [`checks/`](checks/) | The checks that refuse a bad commit, the generator of `docs/project.md`'s rollups, the local CI run, and their self-tests | `.githooks/pre-commit`, `.githooks/commit-msg`, `ci-local.sh` |
 | [`factory/`](factory/) | The Book CLI (`factory.py`, run as `python devtools/book.py <command>`: the `book` command; `factory` before v1.4.0, and no command from v1.5) and the modules it calls for the Git host, the tracker and Drive; `book.py` (init, verify and upgrade); `deploy.py` (used when `[deploy]` is set) | A laptop, or a session |
 | [`factory/hooks/`](factory/hooks/) | The guard: refuses in a Claude Code session what `CLAUDE.md` says never to do | **Every Claude Code session in the repository** |
+| [`skills/`](skills/) | The scripts the book plugin's skills run (`next_id.py`, `guides_check.py`, `heading_guard.py`, `Publish-FeGuidesToDrive.ps1` ...) and their self-tests | A session, when a skill runs |
 | [`factory/book-template/`](factory/book-template/) | `manifest.toml`, the owner-document `skeletons/`, and the stack and host `packs/` | `book init`, `verify` and `upgrade` |
 
 **Everything project-specific is in [`factory/factory.toml`](factory/factory.toml)**: the names, the
@@ -135,8 +136,8 @@ A refusal that is wrong is a guard bug: report it, never route around it.
 | `packs/<pack>/` | Copies the pack's files at their target paths when `[book] stack` or `packs` names it |
 
 Packs: `dotnet` (the .NET rules, checks, nested `CLAUDE.md` files and review dimensions), `pytest` (the
-Python code rules and test-result check), `deploy` (the DEV/QA deploy skill and its checks),
-`bitbucket` (the pipeline and its check), `fe-guides` (the FE guides and their template, their check, and the check, publish and release-notes skills).
+Python code rules and test-result check), `deploy` (the deploy rules and their checks; `/book:deploy` is the plugin's),
+`bitbucket` (the pipeline and its check), `fe-guides` (the FE guides' rules and template, and their check; `/book:check-guides`, `/book:publish-guides` and `/book:release-notes` are the plugin's, and apply where this pack is installed).
 
 ## Private settings
 

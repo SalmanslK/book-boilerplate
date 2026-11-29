@@ -16,7 +16,7 @@ Holds a commit message to CLAUDE.md's rules, from `.githooks/commit-msg`:
   holds them — the row is written the day the defect is confirmed, so it is there before its fix.
 
 Everything below git's scissors line (`git commit -v` puts the diff there) is not the message, and
-neither are `#` comment lines.
+neither are `#` comment lines, except for attribution: `git commit -m` records them.
 
     python devtools/checks/check-commit-msg.py <message-file>
 
@@ -75,17 +75,21 @@ FIX_ID = fix_id_pattern()
 
 
 def branch() -> str:
-    out = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True)
+    """The branch being committed on; "" on a detached HEAD. A git that fails stops the check: read as "", the
+    fix-branch id rule would quietly switch off. symbolic-ref answers before the first commit too."""
+    out = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True)
+    if out.returncode > 1:
+        raise SystemExit(f"commit-msg: could not read the branch: {out.stderr.strip()}")
     return out.stdout.strip()
 
 
-def message_lines(message: str) -> list[str]:
-    """The message as git will record it: cut at the scissors line, `#` comment lines dropped."""
+def message_lines(message: str, keep_comments: bool = False) -> list[str]:
+    """The message as git will record it: cut at the scissors line, `#` comment lines dropped unless kept."""
     lines = []
     for line in message.splitlines():
         if SCISSORS.match(line):
             break
-        if not line.startswith("#"):
+        if keep_comments or not line.startswith("#"):
             lines.append(line)
     return lines
 
@@ -154,7 +158,8 @@ def problems(message: str, current_branch: str, defined: set[str] | None = None)
     lines = message_lines(message)
     text = "\n".join(lines).strip()
     found = []
-    if ATTRIBUTION.search(text):
+    # Attribution is read on the `#` lines too: `git commit -m` keeps them (its cleanup is "whitespace").
+    if ATTRIBUTION.search("\n".join(message_lines(message, keep_comments=True))):
         found.append("it carries AI or tooling attribution — commit messages name no tool (CLAUDE.md, Git)")
     trailers = [line for line in lines if is_trailer(line)]
     if trailers:
@@ -183,8 +188,14 @@ def commits_to_judge(revisions: str) -> list[str]:
     if listed.returncode != 0:
         raise SystemExit(f"commit-msg: could not list {revisions}: {listed.stderr.strip()}")
     rule = "devtools/checks/check-commit-msg.py"
-    return [sha for sha in listed.stdout.split()
-            if subprocess.run(["git", "cat-file", "-e", f"{sha}:{rule}"], capture_output=True).returncode == 0]
+
+    def held(sha: str) -> bool:
+        # Missing only when git lists nothing; a git that cannot read the tree stops, never skips the commit.
+        tree = subprocess.run(["git", "ls-tree", "--name-only", sha, "--", rule], capture_output=True, text=True)
+        if tree.returncode != 0:
+            raise SystemExit(f"commit-msg: could not read {sha[:10]}'s tree: {tree.stderr.strip()}")
+        return bool(tree.stdout.strip())
+    return [sha for sha in listed.stdout.split() if held(sha)]
 
 
 def main() -> int:
@@ -197,8 +208,11 @@ def main() -> int:
         current = os.environ.get("BITBUCKET_BRANCH") or branch()
         failed = 0
         for sha in commits_to_judge(sys.argv[2]):
-            message = subprocess.run(["git", "log", "-1", "--format=%B", sha], capture_output=True, text=True,
-                                     encoding="utf-8", errors="replace").stdout
+            logged = subprocess.run(["git", "log", "-1", "--format=%B", sha], capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace")
+            if logged.returncode != 0:
+                raise SystemExit(f"commit-msg: could not read {sha[:10]}'s message: {logged.stderr.strip()}")
+            message = logged.stdout
             defined = ledger_ids(lambda rel: git_text(sha, rel))
             for problem in problems(message, current, defined):
                 failed += 1

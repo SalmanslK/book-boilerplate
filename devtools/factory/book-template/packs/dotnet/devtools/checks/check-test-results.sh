@@ -25,7 +25,19 @@ target="${2:-}"
 
 case "$mode" in
   unit-arch)
-    for project in $(ls -d tests/*/ | xargs -n1 basename | grep -vx 'Boilerplate.IntegrationTests'); do
+    # Listed first, and an empty list is a failure: inside `for … in $(…)` a failed `ls` (run from another
+    # folder, tests/ renamed) ran the loop zero times and the gate passed with nothing checked.
+    PROJECTS=""
+    for folder in tests/*/; do
+      [ -d "$folder" ] || continue
+      name=$(basename "$folder")
+      [ "$name" = "Boilerplate.IntegrationTests" ] || PROJECTS="$PROJECTS $name"
+    done
+    if [ -z "$PROJECTS" ]; then
+      echo "No test projects under tests/ (run from $(pwd)) - run this from the repository root."
+      exit 1
+    fi
+    for project in $PROJECTS; do
       MATCHES=$(grep -lE "[/\\]$project\.dll\"" "$target"/unit-arch*.trx 2>/dev/null || true)
       COUNT=$(printf '%s' "$MATCHES" | grep -c . || true)
       if [ "$COUNT" -ne 1 ]; then

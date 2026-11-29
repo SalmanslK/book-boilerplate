@@ -71,6 +71,10 @@ class FactoryError(Exception):
     """A refusal the tool explains to the person or session that asked."""
 
 
+class SettingAbsent(FactoryError):
+    """`book config <key>` for a key nothing sets: exit 3, so a script can tell "not set" from a broken config."""
+
+
 @dataclass(frozen=True)
 class Config:
     raw: dict
@@ -143,7 +147,9 @@ def load_config(root: Path) -> Config:
 
 
 def git(root: Path, *args: str) -> tuple[int, str]:
-    done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True,
+    # quotePath off: a name outside ASCII comes back as itself, not `"cafÃ©.md"`, so `.claude/**` still
+    # matches it (`book ai-files`, `book impact`, review-scope).
+    done = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=GIT_SECONDS)
     # rstrip, never strip: `status --porcelain` starts a line with a space, and it is part of the status.
     return done.returncode, done.stdout.rstrip()
@@ -1390,9 +1396,9 @@ def ai_files_settings(root: Path, config: Config, destination: str) -> tuple[dic
     # The destination's own settings, merged over the defaults as that branch holds them.
     try:
         held = book_config.load_at(root, f"origin/{destination}")
-    except book_config.ConfigError:
-        raise FactoryError(f"origin/{destination}'s factory.toml (or a Book defaults file there) is not valid "
-                           "TOML.") from None
+    except book_config.ConfigError as error:
+        raise FactoryError(f"origin/{destination}'s factory.toml (or a Book defaults file there) could not be read "
+                           f"({error}): fetch origin/{destination}, and check the file is valid TOML.") from None
     settings = (held or {}).get("ai_files")
     if settings and settings.get("owners") is not None:
         return settings, ""
@@ -1641,8 +1647,9 @@ def command_review_scope(root: Path, config: Config, args: argparse.Namespace) -
         paths = list(args.paths)
     elif args.range:
         # Both names of a rename: the path a file left matters as much as the one it reached.
-        paths = sorted({line for line in git_strict(root, "diff", "--name-only", "--no-renames", args.range).splitlines()
-                        if line})
+        # `--end-of-options`: a range of `--output=<file>` is a revision git refuses, never an option that writes.
+        paths = sorted({line for line in git_strict(root, "diff", "--name-only", "--no-renames", "--end-of-options",
+                                                    args.range).splitlines() if line})
     else:
         base = merge_base(root, config.raw["base_ref"])
         names = set(changed_paths(root, base))
@@ -1846,7 +1853,7 @@ def command_config(root: Path, config: Config | None, args: argparse.Namespace) 
     except book_config.ConfigError as error:
         raise FactoryError(f"The Book's settings are unreadable: {error}.") from None
     except KeyError:
-        raise FactoryError(f"{CONFIG_RELATIVE} and the Book's defaults set no {args.key}.") from None
+        raise SettingAbsent(f"{CONFIG_RELATIVE} and the Book's defaults set no {args.key}.") from None
     if getattr(args, "json", False):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, bool):
@@ -1954,7 +1961,7 @@ def command_sync_plan(root: Path, config: Config, args: argparse.Namespace) -> s
         raise FactoryError("origin/dev does not resolve in this clone; fetch it and re-run.")
     qa = commit_of(root, "origin/qa")
     branch = current_branch(root) or "?"
-    dirty = len([line for line in git_out(root, "status", "--porcelain").splitlines() if line])
+    dirty = len([line for line in git_strict(root, "status", "--porcelain").splitlines() if line])
     lines += ["Baseline — pinned; compare against these SHAs, not the moving refs. If dev moves during the run, say so:",
               f"  origin/dev   {dev}",
               f"  origin/qa    {qa or 'not found'} — the qa branch: NOT the QA baseline (nothing deploys from qa yet)",
@@ -2132,7 +2139,7 @@ def main(argv: list[str] | None = None, prog: str = "book") -> int:
         result = COMMANDS[args.command](root, config, args)
     except FactoryError as error:
         print(f"{prog}: {error}", file=sys.stderr)
-        return 1
+        return 3 if isinstance(error, SettingAbsent) else 1
     text, ok = result if isinstance(result, tuple) else (result, True)
     if text:
         print(text)

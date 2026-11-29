@@ -15,13 +15,16 @@ together, so a passage moved or merged from one changed file into another is not
 a loss. It cannot tell that a reworded sentence still means the same: a passage
 whose claim changed is still read by a person.
 
-Exits 1 if any heading (or, with --claims, any id, link target or number) was lost.
+Exits 1 if any heading (or, with --claims, any id, link target or number) was lost, and 2 when it could not
+check: --since names no commit, or a git command failed. Paths are read from the repository's root.
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
 from collections import Counter
+from pathlib import Path
 
 HEADING = re.compile(r"^#{1,6}\s+.*$", re.M)
 CLAIMS = {
@@ -59,28 +62,60 @@ def lost_claims(before: dict, after: dict) -> list:
     return [(kind, token, n, where[(kind, token)]) for (kind, token), n in sorted((was - now).items())]
 
 
+def git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    """git in `cwd`, names unquoted (`core.quotePath=false`), as UTF-8."""
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=cwd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+def could_not(why: str) -> int:
+    print(f"heading_guard: could not check — {why}", file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--since", default="HEAD")
     parser.add_argument("--claims", action="store_true", help="also ids, link targets and numbers")
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
-    changed = args.paths or subprocess.run(
-        ["git", "diff", "--name-only", args.since, "--", "*.md"],
-        capture_output=True, text=True, encoding="utf-8").stdout.split()
-
     sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
+    # Every git answer is checked: a ref that does not exist must not read as "nothing changed" and pass.
+    top_done = git(Path.cwd(), "rev-parse", "--show-toplevel")
+    if top_done.returncode != 0:
+        return could_not(f"not inside a git repository ({top_done.stderr.strip()})")
+    top = Path(top_done.stdout.strip())
+    # `--end-of-options`: a --since of `--output=<file>` is a revision git refuses, never an option that writes.
+    verified = git(top, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{args.since}^{{commit}}")
+    if verified.returncode != 0:
+        return could_not(f"--since {args.since!r} names no commit (fetch it, or name another)")
+    since = verified.stdout.strip()
+    if args.paths:
+        changed = [Path(os.path.relpath(Path(path).resolve(), top)).as_posix() for path in args.paths]
+    else:
+        listed = git(top, "diff", "--name-only", "-z", since, "--", "*.md")
+        if listed.returncode != 0:
+            return could_not(f"git diff failed ({listed.stderr.strip()})")
+        changed = [path for path in listed.stdout.split("\0") if path]
+
     lost = 0
     before_texts, after_texts = {}, {}
     for path in changed:
-        before = subprocess.run(["git", "show", f"{args.since}:{path}"], capture_output=True, text=True, encoding="utf-8")
+        held = git(top, "ls-tree", "--name-only", "-z", since, "--", path)
+        if held.returncode != 0:
+            return could_not(f"git ls-tree failed for {path} ({held.stderr.strip()})")
+        before = git(top, "show", f"{since}:{path}") if held.stdout.strip("\0") else None
+        if before is not None and before.returncode != 0:
+            return could_not(f"git show failed for {path} ({before.stderr.strip()})")
         try:
-            after = open(path, encoding="utf-8").read()
+            after = (top / path).read_text(encoding="utf-8")
         except FileNotFoundError:
             after = None
         if after is not None:
             after_texts[path] = after
-        if before.returncode != 0:
+        if before is None:
             continue  # new file
         before_texts[path] = before.stdout
         if after is None:

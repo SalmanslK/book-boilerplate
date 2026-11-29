@@ -30,11 +30,11 @@ import book_config  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 def configured_base(root: Path) -> str:
-    """`base_ref` in devtools/factory/factory.toml (origin/dev when it names none): the branch work merges into."""
+    """`base_ref` in devtools/factory/factory.toml (origin/main when it names none): the branch work merges into."""
     try:
-        return str(book_config.load(root).get("base_ref") or "origin/dev")
+        return str(book_config.load(root).get("base_ref") or book_config.DEFAULT_BASE)
     except (OSError, ImportError, ValueError):
-        return "origin/dev"
+        return book_config.DEFAULT_BASE
 
 
 DEV = configured_base(ROOT)

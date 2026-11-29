@@ -259,6 +259,11 @@ class ShellTests(unittest.TestCase):
         ("update-ref moves dev", "git update-ref refs/heads/dev HEAD", {("move-protected-branch", guard.DENY)}),
         ("update-ref moves a work branch", "git update-ref refs/heads/feature/x HEAD", set()),
         ("update-ref deletes a notes ref, not a branch", "git update-ref -d refs/notes/x", set()),
+        # --stdin reads the refs it changes when it runs: unseen, so refused whatever follows.
+        ("update-ref --stdin", "git update-ref --stdin", {("hidden-command", guard.DENY)}),
+        ("update-ref --stdin -z", "git update-ref -z --stdin", {("hidden-command", guard.DENY)}),
+        ("update-ref --stdin fed by a pipe", "echo 'update refs/heads/dev HEAD' | git update-ref --stdin",
+         {("hidden-command", guard.DENY)}),
         ("branch -f onto dev", "git branch -f dev feature/x", {("move-protected-branch", guard.DENY)}),
         ("branch --force onto main", "git branch --force main feature/x", {("move-protected-branch", guard.DENY)}),
         ("branch -f a work branch from dev", "git branch -f feature/x dev", set()),
@@ -304,6 +309,17 @@ class ShellTests(unittest.TestCase):
         ("a remote database", 'dotnet ef database update --connection "Host=deploy-host.example;Database=app;Username=u"',
          {("ef-remote-database", guard.DENY)}),
         ("the local database", 'dotnet ef database update --connection "Host=localhost;Database=app;Username=postgres"', set()),
+        ("a second --connection wins", 'dotnet ef database update --connection "Host=localhost" '
+         '--connection "Host=deploy-host.example"', {("ef-remote-database", guard.DENY)}),
+        ("a multi-host list", 'dotnet ef database update --connection "Host=localhost,deploy-host.example"',
+         {("ef-remote-database", guard.DENY)}),
+        ("a second host key", 'dotnet ef database update --connection "Host=localhost;Server=deploy-host.example"',
+         {("ef-remote-database", guard.DENY)}),
+        ("Data Source", 'dotnet ef database update --connection "Data Source=deploy-host.example;Initial Catalog=x"',
+         {("ef-remote-database", guard.DENY)}),
+        ("a local port and instance", 'dotnet ef database update --connection "Host=localhost:5432;Server=(localdb)\\\\x"',
+         set()),
+        ("IPv6 loopback", 'dotnet ef database update --connection "Host=[::1]:5432"', set()),
         ("dropping a database", "dotnet ef database drop --force", {("ef-database-drop", guard.ASK)}),
         ("adding a migration", "dotnet ef migrations add AddThing --project src/App.Persistence", set()),
         ("compose on the UAT project over ssh", "ssh deploy@deploy-host.example 'cd /srv/app && docker compose -p app-uat up -d'",
@@ -494,6 +510,31 @@ class ShellTests(unittest.TestCase):
     def test_committing_on_dev_is_refused(self):
         repo = FakeRepo(branch="dev", upstream="dev")
         self.assertEqual(rules(shell_call('git commit -m "x"'), repo), {("commit-protected-branch", guard.DENY)})
+
+    def test_recreating_or_resetting_a_protected_branch_is_refused(self):
+        # Book D54's moves past `git branch`: -B / -C recreate the branch; reset moves the one checked out.
+        moved = ("move-protected-branch", guard.DENY)
+        for command in ("git checkout -B dev", "git checkout -B dev feature/x", "git switch -C main feature/x",
+                        "git switch --force-create dev", "git checkout -Bdev"):
+            with self.subTest(command):
+                self.assertIn(moved, rules(shell_call(command)))
+        self.assertNotIn(moved, rules(shell_call("git checkout -B feature/y")))
+        on_dev = FakeRepo(branch="dev", upstream="dev")
+        for command in ("git reset --hard feature/x", "git reset --soft HEAD~3", "git reset HEAD~1",
+                        "git reset --keep feature/x"):
+            with self.subTest(command):
+                self.assertIn(moved, rules(shell_call(command), on_dev))
+        for command in ("git reset --hard origin/dev", "git reset -- src/x.cs", "git reset --hard"):
+            with self.subTest(command):
+                self.assertNotIn(moved, rules(shell_call(command), on_dev))
+        self.assertNotIn(moved, rules(shell_call("git reset --hard HEAD~1")))
+
+    def test_restoring_old_content_by_reset_or_read_tree_is_judged(self):
+        # Like `git restore --source=<rev> .`: an older revision can put back a changed snapshot.
+        for command in ("git reset --hard HEAD~3", "git read-tree -um HEAD~3", "git checkout-index -f -a"):
+            with self.subTest(command):
+                self.assertIn(("read-only", guard.DENY), rules(shell_call(command)))
+        self.assertNotIn(("read-only", guard.DENY), rules(shell_call("git reset --hard")))
 
     def test_merging_on_main_is_refused(self):
         repo = FakeRepo(branch="main", upstream="main")
@@ -744,6 +785,21 @@ class ConfiguredRulesTests(unittest.TestCase):
         # A read needs none of the [guard] rules, so it is judged as usual — and allowed.
         output = self.run_without_rules("Read", {"file_path": "{folder}/a.txt"})
         self.assertNotIn("permissionDecision", output)
+
+    def test_a_guard_that_did_not_run_still_refuses_a_private_read(self):
+        # Unjudged, a read of a credential store or of anything outside the project must not pass.
+        home = os.path.expanduser("~").replace("\\", "/")
+        for tool, tool_input in (("Read", {"file_path": f"{home}/.ai-factory/local.toml"}),
+                                 ("Read", {"file_path": f"{home}/.git-credentials"}),
+                                 ("Read", {"file_path": "{folder}/../outside.txt"}),
+                                 ("Grep", {"pattern": "token", "path": home}),
+                                 ("Glob", {"pattern": "**/*", "path": f"{home}/.ssh"})):
+            with self.subTest(tool_input):
+                output = guard.did_not_run(tool, "rules unreadable", {"cwd": ROOT, "tool_input": {
+                    key: value.replace("{folder}", ROOT) for key, value in tool_input.items()}}, ROOT)
+                self.assertEqual(output["hookSpecificOutput"].get("permissionDecision"), "deny", tool_input)
+        inside = guard.did_not_run("Grep", "x", {"cwd": ROOT, "tool_input": {"pattern": "x"}}, ROOT)
+        self.assertNotIn("permissionDecision", inside["hookSpecificOutput"])
 
     def test_a_guard_that_crashes_refuses_instead_of_allowing(self):
         out = io.StringIO()
@@ -1047,11 +1103,21 @@ class GitUnavailableTests(unittest.TestCase):
                 with self.assertRaises(guard.GitUnavailable):
                     guard.Repo(ROOT).current_branch()
 
-    def test_a_non_zero_exit_still_means_no(self):
+    def test_a_git_that_cannot_name_the_branch_or_list_the_base_is_not_a_no(self):
+        # Read as "no branch" and "not on base", a commit on a protected branch and an edit to an applied file
+        # passed whenever git failed but ran.
         done = subprocess.CompletedProcess(["git"], 128, stdout="", stderr="fatal")
         with mock.patch.object(guard.subprocess, "run", return_value=done):
-            self.assertIsNone(guard.Repo(ROOT).current_branch())
-            self.assertFalse(guard.Repo(ROOT).on_base("src/a.cs"))
+            with self.assertRaises(guard.GitUnavailable):
+                guard.Repo(ROOT).current_branch()
+            with self.assertRaises(guard.GitUnavailable):
+                guard.Repo(ROOT).on_base("src/a.cs")
+
+    def test_a_detached_head_is_named_head(self):
+        answers = iter([subprocess.CompletedProcess(["git"], 1, stdout="", stderr=""),
+                        subprocess.CompletedProcess(["git"], 0, stdout="abc123\n", stderr="")])
+        with mock.patch.object(guard.subprocess, "run", side_effect=lambda *a, **k: next(answers)):
+            self.assertEqual(guard.Repo(ROOT).current_branch(), "HEAD")
 
     def test_the_hook_refuses_a_commit_when_git_does_not_answer(self):
         for command in ('git commit -m "x"', "git push", f"git push origin HEAD"):
@@ -1179,6 +1245,20 @@ class UntestedRefusalsTests(unittest.TestCase):
                 with open(config, "w", encoding="utf-8") as handle:
                     handle.write(text)
                 with self.subTest(text), mock.patch.object(guard, "CONFIG_PATH", config), \
+                        mock.patch.object(guard, "base_mode", return_value="warn"), \
+                        mock.patch.dict(os.environ, environment, clear=True):
+                    self.assertEqual(guard.load_mode(), expected)
+
+    def test_a_warn_the_base_branch_does_not_hold_is_enforce(self):
+        # One write a session makes to guard-config.json must not turn every refusal into a warning.
+        with tempfile.TemporaryDirectory() as folder:
+            config = os.path.join(folder, "guard-config.json")
+            with open(config, "w", encoding="utf-8") as handle:
+                handle.write('{"mode": "warn"}')
+            environment = {key: value for key, value in os.environ.items() if key != "FACTORY_GUARD_MODE"}
+            for base, expected in (("enforce", "enforce"), (None, "enforce"), ("warn", "warn")):
+                with self.subTest(base), mock.patch.object(guard, "CONFIG_PATH", config), \
+                        mock.patch.object(guard, "base_mode", return_value=base), \
                         mock.patch.dict(os.environ, environment, clear=True):
                     self.assertEqual(guard.load_mode(), expected)
 
@@ -1773,6 +1853,76 @@ class PathNormalisationTests(unittest.TestCase):
                               ("cat $HOME/.gitconfig", "Bash")):
             with self.subTest(command):
                 self.assertEqual(rules(shell_call(command, tool)), set())
+
+
+class OtherRepositoryTests(unittest.TestCase):
+    """`--git-dir`, `--work-tree` and GIT_DIR point git past the folder whose branch the guard reads."""
+
+    def test_pointing_git_at_another_repository_is_refused(self):
+        other = ("other-repository", guard.DENY)
+        for command, tool in (("git --git-dir=../r/.git/worktrees/wm --work-tree=../wm commit -m x", "Bash"),
+                              ("git --git-dir ../r/.git push origin HEAD", "Bash"),
+                              ("git --work-tree=../wm status", "Bash"),
+                              ("GIT_DIR=../r/.git/worktrees/wm git commit -m x", "Bash"),
+                              ("env GIT_DIR=../r/.git git commit -m x", "Bash"),
+                              ("export GIT_DIR=../r/.git; git push", "Bash"),
+                              ("GIT_WORK_TREE=../wm git commit -m x", "Bash"),
+                              ("GIT_INDEX_FILE=x git commit -m x", "Bash"),
+                              ("$env:GIT_DIR='../r/.git'; git commit -m x", "PowerShell")):
+            with self.subTest(command):
+                self.assertIn(other, rules(shell_call(command, tool)))
+        for command in ("git -C ../wm log -1", "git log -1"):
+            with self.subTest(command):
+                self.assertNotIn(other, rules(shell_call(command, "Bash")))
+
+
+class GateMarkerTests(unittest.TestCase):
+    """`book pr open` trusts .git/factory-review-verdict and .git/factory-local-ci: only `book reviewed` and
+    ci-local.sh may write them."""
+
+    def test_writing_a_gate_marker_is_refused(self):
+        marker = ("gate-marker", guard.DENY)
+        for command in ('echo "READY abc" > .git/factory-review-verdict', "echo PASS > .git/factory-local-ci",
+                        "cp x .git/worktrees/wt/factory-review-verdict"):
+            with self.subTest(command):
+                self.assertIn(marker, rules(shell_call(command)))
+        self.assertIn(marker, rules(file_call("Write", ".git/factory-review-verdict", content="READY abc")))
+
+
+class FindDeleteReasonTests(unittest.TestCase):
+    def test_a_plain_name_is_judged_as_the_tracked_files_it_is(self):
+        # It was refused as a "snapshot of a client document": the reason must be the rule the file meets.
+        root = guard.find_root({"cwd": os.path.dirname(os.path.abspath(guard.__file__))})
+        payload = {"tool_name": "Bash", "cwd": root, "tool_input": {"command": "find . -name guard-config.json -delete"}}
+        found = rules(payload, guard.Repo(root))
+        self.assertIn(("guard-integrity", guard.ASK), found)
+        self.assertNotIn(("read-only", guard.DENY), found)
+
+
+class UnnamedWriterTests(unittest.TestCase):
+    """Writers the guard reads the target of, or asks about because it cannot."""
+
+    TARGET = "devtools/factory/hooks/guard-config.json"
+
+    def test_each_writer_of_a_guard_file_is_judged(self):
+        caught = {("guard-integrity", guard.ASK), ("unnamed-write", guard.ASK)}
+        t = self.TARGET
+        for command, tool in ((f"curl -o {t} file:///x", "Bash"), (f"curl --output={t} file:///x", "Bash"),
+                              (f"wget -O {t} http://x", "Bash"), (f"wget --output-document={t} http://x", "Bash"),
+                              (f"awk '{{print > \"{t}\"}}' x", "Bash"), (f"xcopy x {t}", "Bash"),
+                              ("robocopy x devtools/factory/hooks", "Bash"),
+                              (f"[IO.File]::WriteAllText('{t}','{{}}')", "PowerShell"),
+                              (f"python -c \"open('{t}','w').write('x')\"", "Bash"),
+                              ("patch -p1 < x.patch", "Bash"), ("git apply x.patch", "Bash"),
+                              ("tar xf x.tar", "Bash"), ("unzip -o x.zip", "Bash"), ("7z x x.7z", "Bash"),
+                              ("Expand-Archive x.zip -Force", "PowerShell"), (f"chmod 000 {t}", "Bash"),
+                              (f"git update-index --assume-unchanged {t}", "Bash")):
+            with self.subTest(command):
+                self.assertTrue(rules(shell_call(command, tool)) & caught, rules(shell_call(command, tool)))
+        for command in ("curl https://example.invalid", "tar tf x.tar", "unzip -l x.zip", "git apply --check x.patch",
+                        "awk '{print $1}' x", "python -c \"print(1)\""):
+            with self.subTest(command):
+                self.assertFalse(rules(shell_call(command)) & caught)
 
 
 class PowerShellEnvironmentTests(unittest.TestCase):

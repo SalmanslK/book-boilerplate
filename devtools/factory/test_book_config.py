@@ -205,6 +205,11 @@ class Git(unittest.TestCase):
         self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "y")
         self.assertIsNone(book_config.load_at(self.root, "HEAD"))
 
+    def test_a_ref_git_cannot_read_is_an_error_not_an_absent_file(self):
+        # Read as "no factory.toml there", an unfetched base let a PR's own [ai_files] owners approve it.
+        with self.assertRaises(book_config.ConfigError):
+            book_config.load_at(self.root, "origin/never-fetched")
+
     def test_staged_reads_the_index_and_the_working_copy_where_nothing_is_staged(self):
         self.write("devtools/factory/book-defaults.toml", "[guard]\nask = [\"staged\"]\n")
         self.git("add", "devtools/factory/book-defaults.toml")
@@ -302,6 +307,24 @@ class Drift(unittest.TestCase):
 
     def tearDown(self):
         self.folder.cleanup()
+
+    def test_a_missing_lock_in_a_book_from_1_6_is_a_problem(self):
+        # Deleting the lock switched the whole drift check off: an edited guard defaults file then passed.
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        git("init", "-q")
+        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.4"}})[0], [])
+        (self.root / book_config.LOCK).unlink()
+        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.4"}}), ([], []),
+                         "no commit ever held a lock: the template repository, which records nothing")
+        (self.root / book_config.LOCK).write_text(book_config.lock_text(self.files), encoding="utf-8")
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x")
+        (self.root / book_config.LOCK).unlink()
+        problems, _ = book_config.drift(self.root, {"book": {"book_version": "1.7.4"}})
+        self.assertTrue(problems and "book-files.lock" in problems[0], problems)
+        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.5.1"}}), ([], []),
+                         "a Book before 1.6 has no lock")
 
     def test_files_as_written_pass_and_line_endings_do_not_count(self):
         (self.root / "devtools/checks/x.py").write_bytes(b"x = 1\r\n")

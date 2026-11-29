@@ -361,7 +361,7 @@ class ConfigValueTests(unittest.TestCase):
     def test_a_private_value_is_never_printed(self):
         code, out, err = self.run_config("requirements.sources.live_credential",
                                          '[requirements.sources]\nlive_credential = "dummy-private-3Zk"\n')
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 3, "not in factory.toml or the defaults: never read from the private file")
         self.assertNotIn("dummy-private-3Zk", out + err)
 
     def test_a_broken_private_file_does_not_stop_it(self):
@@ -369,7 +369,9 @@ class ConfigValueTests(unittest.TestCase):
         self.assertEqual((code, out.strip()), (0, CONFIG.raw["base_ref"]))
 
     def test_a_missing_key_or_a_table_is_refused(self):
-        self.assertEqual(self.run_config("fe_guides.no_such_key")[0], 1)
+        # A key nothing sets exits 3, apart from every other refusal (1): ci-local.sh reads 3 as "not set" and
+        # stops on anything else, so a broken config never reads as an empty command.
+        self.assertEqual(self.run_config("fe_guides.no_such_key")[0], 3)
         self.assertEqual(self.run_config("fe_guides")[0], 1)
         self.assertEqual(self.run_config("protected_branches")[0], 1)
 
@@ -615,6 +617,23 @@ class RepositoryTests(unittest.TestCase):
         client.activity.return_value = [{"update": {**update, "author": {"account_id": pusher or owner["account_id"]}}}
                                         for pusher in pushers or ("",)]
         return owner, client
+
+    def test_a_non_ascii_ai_file_is_still_an_ai_file(self):
+        # git quotes such a name (`".claude/skills/r\303\251sum\303\251/SKILL.md"`) unless quotePath is off.
+        skill = self.root / ".claude" / "skills" / "résumé" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("# A skill\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        code, out = self.factory("ai-files", "--staged")
+        self.assertIn("résumé", out)
+        self.assertNotIn("No file that steers the AI changed", out)
+
+    def test_review_scope_takes_no_option_in_its_range(self):
+        # `--range=--output=<file>` once reached git diff as an option and wrote the file.
+        written = self.root / "written.txt"
+        code, out = self.factory("review-scope", f"--range=--output={written}")
+        self.assertNotEqual(code, 0, out)
+        self.assertFalse(written.exists())
 
     def test_only_an_owner_lets_a_change_to_the_ai_files_through(self):
         owner = factory.load_config(self.root).raw["ai_files"]["owners"][0]["account_id"]

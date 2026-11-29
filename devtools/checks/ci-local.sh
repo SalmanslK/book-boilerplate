@@ -57,11 +57,20 @@ for candidate in python3 python "py -3"; do
     if $candidate -c pass >/dev/null 2>&1; then py="$candidate"; break; fi
 done
 [ -n "$py" ] || fail "no working Python (python3, python or py -3)"
-setting() { # setting <table.key>: one value from factory.toml, empty when absent
-    $py devtools/book.py config "$1" 2>/dev/null || true
+setting() { # setting <table.key>: one value from factory.toml, empty when absent (exit 3); any other failure stops
+    value="$($py devtools/book.py config "$1" 2>"$work/setting-error.txt")" && { printf '%s' "$value"; return 0; }
+    code=$?
+    [ "$code" -eq 3 ] && return 0
+    cat "$work/setting-error.txt" >&2
+    echo "setting $1: book config failed (exit $code)" >&2
+    return 1
 }
-base="$(setting base_ref)"
+base="$(setting base_ref)" || fail "book config base_ref - the settings could not be read"
 [ -n "$base" ] || base="origin/main"
+case "$base" in
+    origin/?*) ;;
+    *) fail "base_ref '$base' does not name a branch on origin (origin/<branch>): the fetch and every compare need one" ;;
+esac
 branch="${base#origin/}"
 
 step "Prerequisites"
@@ -82,22 +91,31 @@ delta=""
 previous="$(cat "$marker" 2>/dev/null || true)"
 set -f
 set -- $previous
-if [ -z "$full" ] && [ "${1:-}" = PASS ] && [ -n "${2:-}" ] && [ "$2" != "$commit" ] && [ -s "$counts" ] \
-   && git merge-base --is-ancestor "$2" "$commit" 2>/dev/null; then
-    delta="$(git diff --name-only "$2" "$commit")"
-    if [ -n "$delta" ] && $py devtools/book.py impact --ci $delta | grep -qx 'tier=checks'; then
-        carried="$2"
-        tier="${4:-full}"
+set +f
+previous_state="${1:-}"; previous_commit="${2:-}"; previous_tier="${4:-full}"
+if [ -z "$full" ] && [ "$previous_state" = PASS ] && [ -n "$previous_commit" ] && [ "$previous_commit" != "$commit" ] \
+   && [ -s "$counts" ] && git merge-base --is-ancestor "$previous_commit" "$commit" 2>/dev/null; then
+    delta="$(git -c core.quotePath=false diff --name-only "$previous_commit" "$commit")" || fail "git diff $previous_commit"
+    # Each changed path one argument, spaces and all.
+    set --
+    while IFS= read -r path; do if [ -n "$path" ]; then set -- "$@" "$path"; fi; done <<EOF
+$delta
+EOF
+    if [ "$#" -gt 0 ] && $py devtools/book.py impact --ci "$@" | grep -qx 'tier=checks'; then
+        carried="$previous_commit"
+        tier="$previous_tier"
         reason="carried from ${carried%"${carried#????????????}"}: only checks-tier files changed since"
     fi
 fi
-set +f
 if [ -z "$carried" ]; then
     tiering="$($py devtools/book.py impact --ci)" || fail "book impact --ci"
     tier="$(printf '%s\n' "$tiering" | sed -n 's/^tier=//p')"
     filter="$(printf '%s\n' "$tiering" | sed -n 's/^filter=//p')"
     reason="$(printf '%s\n' "$tiering" | sed -n 's/^reason=//p')"
-    if [ -n "$full" ]; then tier=full; filter="$(setting commands.integration_filter)"; reason="--full"; fi
+    if [ -n "$full" ]; then
+        tier=full; reason="--full"
+        filter="$(setting commands.integration_filter)" || fail "book config commands.integration_filter"
+    fi
 fi
 case "$tier" in
     checks|build|modules|full) ;;
@@ -166,7 +184,11 @@ echo "$ai_line" >> "$summary"
 # side by side. run-self-tests.py checks the count against discovery and fails on "Ran 0 tests" or a skip.
 if [ -z "$carried" ] || printf '%s\n' "$delta" | grep -qE '^(devtools|\.githooks)/'; then
     step "Self-tests"
-    for folder in devtools/factory/hooks devtools/factory devtools/checks devtools/skills; do
+    folders="$($py devtools/book.py config --json commands.self_tests \
+        | $py -c 'import json, sys; print("\n".join(json.load(sys.stdin)))' | tr -d '\r')" \
+        || fail "book config --json commands.self_tests - the folders whose self-tests run"
+    [ -n "$folders" ] || fail "[commands] self_tests names no folder: the self-tests would not run"
+    for folder in $folders; do
         name="$(printf '%s' "$folder" | tr '/' '-')"
         if $py devtools/checks/run-self-tests.py "$folder" > "$work/self-tests-$name.txt" 2>&1; then
             tail -n 3 "$work/self-tests-$name.txt"
@@ -180,7 +202,7 @@ fi
 
 # The stack's commands. Empty = N/A (the stack has none), said so in the summary, never "passed".
 command_step() { # command_step <tier> <label> <table.key> [filter]
-    command="$(setting "$3")"
+    command="$(setting "$3")" || fail "book config $3 - the settings could not be read"
     if ! runs "$1"; then return 0; fi
     step "$2"
     if [ -z "$command" ]; then

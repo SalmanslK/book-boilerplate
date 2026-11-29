@@ -24,6 +24,8 @@ every project, and `book verify` can say a leftover name from another project is
 - `devtools/factory/` — `factory.py` (the CLI's commands, run as `devtools/book.py`), one module per outside system (`bitbucket.py`,
   `jira.py`, `drive.py`), `book.py` (init, verify and upgrade), `deploy.py` (the deploy steps, used when
   `[deploy]` is set), `hooks/guard.py`.
+- `devtools/skills/` — the scripts the book plugin's skills run (`next_id.py`, `guides_check.py`,
+  `Publish-FeGuidesToDrive.ps1` ...), with their self-tests. `book init` copies them into every Book.
 - `devtools/factory/book-template/` — `manifest.toml` (what `init` copies and `verify` expects),
   `skeletons/` (the owner documents with `<!-- FILL -->` slots) and `packs/<pack>/` (files at their
   target paths).
@@ -177,7 +179,8 @@ ledger's words and classes, a defect id in a fix commit, an FE guide per changed
 ## 4. Testing
 
 The tooling's only build is its self-tests: `python devtools/checks/run-self-tests.py <folder>` over
-`devtools/factory/hooks`, `devtools/factory` and `devtools/checks`. It runs each folder's tests across
+`devtools/factory/hooks`, `devtools/factory`, `devtools/checks` and `devtools/skills` (`[commands]
+self_tests`). It runs each folder's tests across
 processes, checks the count against discovery, and fails on zero tests or any skip — a self-test that
 skips proves nothing. A pack's own self-tests (`test_checks_dotnet.py`, `test_review_dotnet.py` …) run
 in a Book that installed the pack; here, `test_book.py` installs each stack and pack into a scratch

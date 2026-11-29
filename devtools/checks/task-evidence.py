@@ -20,7 +20,6 @@ import importlib.util
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 # The settings: factory.toml merged over the Book's defaults (devtools/factory/book_config.py).
 _FACTORY = next((p / "devtools" / "factory" for p in Path(__file__).resolve().parents
@@ -31,11 +30,11 @@ import book_config  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 def configured_base(root: Path) -> str:
-    """`base_ref` in devtools/factory/factory.toml (origin/dev when it names none): the branch work merges into."""
+    """`base_ref` in devtools/factory/factory.toml (origin/main when it names none): the branch work merges into."""
     try:
-        return str(book_config.load(root).get("base_ref") or "origin/dev")
+        return str(book_config.load(root).get("base_ref") or book_config.DEFAULT_BASE)
     except (OSError, ImportError, ValueError):
-        return "origin/dev"
+        return book_config.DEFAULT_BASE
 
 
 DEV = configured_base(ROOT)
@@ -67,14 +66,8 @@ def plan_tasks_at(ref: str) -> dict[str, list[dict[str, str]]]:
     for path in git("ls-tree", "--name-only", f"{ref}:docs/plans").split():
         if not path.endswith(".md") or path.startswith("_"):
             continue
-        text = git("show", f"{ref}:docs/plans/{path}")
-        # The system temp folder, not .git/: in a worktree .git is a file.
-        tmp = Path(tempfile.gettempdir()) / "task-evidence.tmp.md"
-        tmp.write_text(text, encoding="utf-8")
-        try:
-            rows, _ = rollup.task_table(tmp)
-        finally:
-            tmp.unlink()
+        # The text as dev holds it, read in place of the file: no temp file two runs could share.
+        rows, _ = rollup.task_table(Path(path), git("show", f"{ref}:docs/plans/{path}"))
         tasks[path] = rows or []
     return tasks
 

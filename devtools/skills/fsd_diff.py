@@ -88,14 +88,23 @@ def main() -> int:
     old_body, new_body = os.path.join(args.out, "old-body.txt"), os.path.join(args.out, "new-body.txt")
     open(old_body, "w", encoding="utf-8").write("\n".join(body(old)))
     open(new_body, "w", encoding="utf-8").write("\n".join(body(new)))
-    diff = subprocess.run(["git", "diff", "--no-index", "--unified=1", old_body, new_body],
-                          capture_output=True, text=True, encoding="utf-8")
-    open(os.path.join(args.out, "body.diff"), "w", encoding="utf-8").write(diff.stdout)
+    diff = body_diff(old_body, new_body)
+    open(os.path.join(args.out, "body.diff"), "w", encoding="utf-8").write(diff)
 
     sys.stdout.reconfigure(encoding="utf-8")
     print("\n".join(report))
-    print(f"\nbody.diff: {diff.stdout.count(chr(10))} lines in {args.out}")
+    print(f"\nbody.diff: {diff.count(chr(10))} lines in {args.out}")
     return 0
+
+
+def body_diff(old_body: str, new_body: str) -> str:
+    """`git diff --no-index` of the two bodies. It exits 1 when they differ — and also when it cannot read one,
+    with nothing on its output: a failure must not read as "the body did not change"."""
+    diff = subprocess.run(["git", "diff", "--no-index", "--no-ext-diff", "--unified=1", "--", old_body, new_body],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if diff.returncode > 1 or (diff.returncode == 1 and not diff.stdout.strip()):
+        raise SystemExit(f"fsd_diff: git diff failed (exit {diff.returncode}): {diff.stderr.strip()}")
+    return diff.stdout
 
 
 if __name__ == "__main__":

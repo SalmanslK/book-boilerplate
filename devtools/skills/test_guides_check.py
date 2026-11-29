@@ -126,6 +126,19 @@ class GuidesCheckTests(RepoTestCase):
         self.assertEqual(0, code, out)
         return json.loads(out)
 
+    def test_a_checkout_whose_code_differs_from_the_ref_could_not_check(self):
+        # It runs the checkout's ledger reader and check over the ref's data: they must be the same code.
+        path = self.repo.root / "devtools/checks/ledger_ids.py"
+        path.write_text(path.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+        code, out = run_main(self.script.main, [str(self.repo.root), "--ref", "HEAD", "--json"])
+        self.assertEqual(2, code, out)
+        self.assertIn("ledger_ids.py", out)
+
+    def test_a_ref_that_is_an_option_could_not_check(self):
+        code, out = run_main(self.script.main, [str(self.repo.root), "--ref=--output=x", "--json"])
+        self.assertEqual(2, code, out)
+        self.assertFalse((self.repo.root / "x").exists())
+
     @staticmethod
     def findings(report: dict, guide: str) -> list[tuple[str, str]]:
         entry = next(g for g in report["guides"] if g["guide"].endswith("/" + guide))

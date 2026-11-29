@@ -5,7 +5,7 @@ would: the number run, and OK or the failures.
 
     python devtools/checks/run-self-tests.py <folder> [--workers N]
 
-The factory, checks and guard suites spend their time starting git and Python processes, so they are
+The Book's suites (factory, checks, guard, skills) spend their time starting git and Python processes, so they are
 waiting, not computing, and the machine has cores to spare: the factory suite alone was ten minutes of
 a 26-minute local run, one git process after another. Each worker discovers the same tests and runs
 every Nth one (round robin, so a slow class is spread over all of them); a shard that fails prints its

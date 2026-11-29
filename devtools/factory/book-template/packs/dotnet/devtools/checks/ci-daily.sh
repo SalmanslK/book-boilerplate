@@ -5,7 +5,8 @@
 #
 #     BOILERPLATE_CI_DAILY_REF=dev sh <tools>/devtools/checks/ci-daily.sh <clone> <results>
 #
-# <clone> is a clone of this repository kept for this job and this branch alone; the run moves it to
+# <clone> is a clone of this repository kept for this job and this branch alone, marked by an empty
+# <clone>/.git/ci-daily-clone (the run refuses any other folder); the run moves it to
 # the tip of origin/<ref> (dev when BOILERPLATE_CI_DAILY_REF is unset), detached. The checks it runs come
 # from this script's own folder, mounted read-only, never from the branch under test: a branch
 # promoted before a check existed (qa) is still held to it. So run it from a checkout that only the
@@ -108,6 +109,13 @@ finish() { # finish PASS|FAIL [step] — writes latest; the caller sets the exit
     sha=""
     trap 'finish FAIL "stopped before it finished (timeout or signal)"; exit 143' INT TERM
     clone="$(cd "$clone" && pwd)" || { finish FAIL "no clone at $clone"; exit 1; }
+    # The run force-checks-out and cleans <clone>, throwing away every change and untracked file in it: only a
+    # clone kept for this job, marked so, and never the checkout the checks run from (`sh … ci-daily.sh . …`).
+    [ -f "$clone/.git/ci-daily-clone" ] || {
+        finish FAIL "$clone is not marked as this job's clone: create it with git clone, then touch $clone/.git/ci-daily-clone"
+        exit 1
+    }
+    [ "$clone" != "$(cd "$tools/../.." && pwd)" ] || { finish FAIL "$clone is the checkout the checks run from"; exit 1; }
     { rm -rf "$results" && mkdir -p "$results"; } || { finish FAIL "prepare $results"; exit 1; }
     find "$results_root" -mindepth 1 -maxdepth 1 -name '20*' -mtime +"$keep_days" -exec rm -rf {} +         || echo "pruning runs older than $keep_days days failed; carrying on"
     git -C "$(host_path "$clone")" fetch --quiet origin "+refs/heads/$ref:refs/remotes/origin/$ref" || { finish FAIL "git fetch origin $ref"; exit 1; }

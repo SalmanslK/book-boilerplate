@@ -150,19 +150,12 @@ function Write-StagedGuide {
     $lines = [IO.File]::ReadAllLines($Guide.Path, [Text.Encoding]::UTF8)
     $h1Index = 0
     while ($lines[$h1Index] -notmatch '^# ') { $h1Index++ }
-    $banner = @(
-        '',
-        ('> **Published from the repository** — `docs/fe-integration-guides/' + $Guide.File + '.md` at commit `' + $Guide.Commit + '` (' + $Guide.CommitDate.ToString('yyyy-MM-dd') + '). ' +
-         'The repository is the source of truth: **edits made in this document are overwritten on the next publish.** Leave a comment, or raise it with the backend team.')
-    )
-    $rest = if ($h1Index + 1 -lt $lines.Length) { @($lines[($h1Index + 1)..($lines.Length - 1)]) } else { @() }
-    $body = @($lines[0..$h1Index]) + $banner + $rest
 
     # Cross-guide links: [text](other-guide.md#anchor) → the sibling Doc's URL.
     # Doc headings do not carry Markdown anchors, so the fragment is dropped.
     $unresolved = New-Object Collections.Generic.List[string]
     $pattern = '\]\(([a-z0-9-]+)\.md(#[^)]*)?\)'
-    $text = ($body -join "`n") + "`n"
+    $text = ($lines -join "`n") + "`n"
     $text = [regex]::Replace($text, $pattern, {
         param($m)
         $target = $m.Groups[1].Value
@@ -178,9 +171,22 @@ function Write-StagedGuide {
         return '](' + $script:repoBrowseUrl + '/docs/' + $m.Groups[1].Value + ')'
     })
 
+    # The banner goes under the H1 of the text as resolved, and names its fingerprint: the
+    # uploaded text depends on the other Docs' ids and the branch the links browse, not only
+    # on the guide's commit, so a Doc is current only when both match.
+    $fingerprint = Get-TextFingerprint -Text $text
+    $banner = @(
+        '',
+        ('> **Published from the repository** — `docs/fe-integration-guides/' + $Guide.File + '.md` at commit `' + $Guide.Commit + '` (' + $Guide.CommitDate.ToString('yyyy-MM-dd') + '), text `' + $fingerprint + '`. ' +
+         'The repository is the source of truth: **edits made in this document are overwritten on the next publish.** Leave a comment, or raise it with the backend team.')
+    )
+    $resolved = $text.TrimEnd("`n") -split "`n"
+    $rest = if ($h1Index + 1 -lt $resolved.Length) { @($resolved[($h1Index + 1)..($resolved.Length - 1)]) } else { @() }
+    $text = ((@($resolved[0..$h1Index]) + $banner + $rest) -join "`n") + "`n"
+
     $dest = Join-Path $StageDir ($Guide.Title + '.md')
     [IO.File]::WriteAllText($dest, $text, $utf8NoBom)
-    return $unresolved
+    return [pscustomobject]@{ Unresolved = $unresolved; Fingerprint = $fingerprint; Path = $dest }
 }
 
 function Get-ConfiguredFolderId {
@@ -200,14 +206,42 @@ function Get-ConfiguredFolderId {
     throw 'Could not read fe_guides.drive_folder_id from devtools/factory/factory.toml (devtools/book.py needs Python 3.11+ as python3, python or py). Pass -FolderId to override.'
 }
 
-function Get-PublishedCommit {
-    # The banner records which commit a Doc was published from. Drive stamps its
-    # own modifiedTime on every import, so this is the only stateless way to tell
-    # whether a Doc already carries the current guide.
+function Get-PublishedBanner {
+    # The banner records which commit a Doc was published from, and a fingerprint of the
+    # text uploaded (its links resolved): Drive stamps its own modifiedTime on every import,
+    # so this is the only stateless way to tell whether a Doc already carries the current guide.
     param([string]$Title)
     $head = Invoke-Rclone -Arguments (@('cat', "${Remote}:$Title.md", '--count', '1500') + $script:driveFlags)
-    if ($head.Stdout -match 'at commit `([0-9a-f]+)`') { return $Matches[1] }
-    return $null
+    $commit = if ($head.Stdout -match 'at commit `([0-9a-f]+)`') { $Matches[1] } else { $null }
+    $print = if ($head.Stdout -match 'text `([0-9a-f]{12})`') { $Matches[1] } else { $null }
+    return [pscustomobject]@{ Commit = $commit; Fingerprint = $print }
+}
+
+function Get-PublishedCommit {
+    param([string]$Title)
+    return (Get-PublishedBanner -Title $Title).Commit
+}
+
+function ConvertTo-BrowseUrl {
+    # The origin as a web address with no credentials: Bitbucket's default HTTPS clone URL
+    # carries the user (`https://<user>@bitbucket.org/…`), and a `user:token@` one an app
+    # password, and either would be published into Docs the FE team reads. An SSH origin
+    # becomes its https form; anything else stops the publish rather than guess.
+    param([string]$Origin)
+    $url = $Origin.Trim() -replace '\.git$', ''
+    if ($url -match '^[\w.-]+@([\w.-]+):(.+)$') { return "https://$($Matches[1])/$($Matches[2].TrimStart('/'))" }
+    if ($url -match '^ssh://(?:[^@/]+@)?([\w.-]+)(?::\d+)?/(.+)$') { return "https://$($Matches[1])/$($Matches[2])" }
+    if ($url -match '^https?://(?:[^@/]+@)?([\w.-]+(?::\d+)?)/(.+)$') { return "https://$($Matches[1])/$($Matches[2])" }
+    throw "Cannot turn the origin remote into a web address for the Docs' links (it is not https, ssh or git@host:path)."
+}
+
+function Get-TextFingerprint {
+    param([string]$Text)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))
+        return (-join ($bytes | ForEach-Object { $_.ToString('x2') })).Substring(0, 12)
+    } finally { $sha.Dispose() }
 }
 
 function Invoke-Git {
@@ -319,7 +353,7 @@ try {
         if ($branch -ne 'HEAD') { $branch }
         elseif ($devHead -and $head -eq $devHead.Trim()) { 'dev' }
         else { $head }
-    $originUrl = (& git remote get-url origin).Trim() -replace '\.git$', ''
+    $originUrl = ConvertTo-BrowseUrl -Origin (& git remote get-url origin)
     $script:repoBrowseUrl = "$originUrl/src/$browseRef"
 
     $dirty = & git status --porcelain -- $guidesDir
@@ -352,10 +386,12 @@ try {
 
     # ---- 2. What is already there -----------------------------------------------
     $before = Get-RemoteDocs
-    $twins = @($before | Where-Object IsDoc | Group-Object Title | Where-Object { $_.Count -gt 1 })
+    # Every entry, not only the Docs: rclone addresses files by name (`<Title>.md`), so a raw
+    # markdown file of a guide's title (another mime type) is as much a twin as a second Doc.
+    $twins = @($before | Group-Object Title | Where-Object { $_.Count -gt 1 })
     if ($twins.Count -gt 0) {
-        $detail = $twins | ForEach-Object { "'$($_.Name)': " + (($_.Group | ForEach-Object { 'https://docs.google.com/document/d/' + $_.Id + '/edit' }) -join ' , ') }
-        throw "Two Docs share a title, so an upload could land on either. Someone must trash one by hand first — this script never deletes:`n$($detail -join "`n")"
+        $detail = $twins | ForEach-Object { "'$($_.Name)': " + (($_.Group | ForEach-Object { 'https://drive.google.com/open?id=' + $_.Id + ' (' + $_.MimeType + ')' }) -join ' , ') }
+        throw "Two Drive files share a title, so an upload could land on either. Someone must trash one by hand first — this script never deletes:`n$($detail -join "`n")"
     }
     $docByTitle = @{}
     foreach ($d in $before | Where-Object IsDoc) { $docByTitle[$d.Title] = $d }
@@ -394,8 +430,10 @@ try {
     $unmatched = @($docByTitle.Keys | Where-Object { -not ($guideTitles -contains $_) } | ForEach-Object { $docByTitle[$_] })
     $foreign = @($before | Where-Object { -not $_.IsDoc })
 
-    $stage = Join-Path $env:TEMP 'book-fe-guides-stage'
-    if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    # One folder per run: a fixed one let two publishes at once (two projects, two sessions)
+    # empty and refill each other's, landing one project's guides in the other's Drive folder.
+    $stage = Join-Path $env:TEMP ('book-fe-guides-stage-' + [guid]::NewGuid().ToString('N'))
+    $script:stageDir = $stage
     New-Item -ItemType Directory -Path $stage | Out-Null
 
     # ---- 3. Pass 1: create the Docs that do not exist yet -------------------------
@@ -421,12 +459,19 @@ try {
     $alreadyCurrent = @()
     foreach ($g in $guides) {
         $isNew = $missingFiles -contains $g.File
-        if (-not $isNew -and -not $Force -and (Get-PublishedCommit -Title $g.Title) -eq $g.Commit) {
-            $alreadyCurrent += $g.File
-            continue
-        }
-        $u = @(Write-StagedGuide -Guide $g -IdByFile $idByFile -StageDir $stage)
+        $staged = Write-StagedGuide -Guide $g -IdByFile $idByFile -StageDir $stage
+        $u = @($staged.Unresolved)
         if ($u.Count -gt 0) { $unresolvedByFile[$g.File] = $u }
+        # Current only when the Doc holds this commit AND this exact text (links resolved, the same
+        # branch browsed): a link to a guide published since, or a preview from another branch, is not.
+        if (-not $isNew -and -not $Force) {
+            $published = Get-PublishedBanner -Title $g.Title
+            if ($published.Commit -eq $g.Commit -and $published.Fingerprint -eq $staged.Fingerprint) {
+                Remove-Item -LiteralPath $staged.Path -Force
+                $alreadyCurrent += $g.File
+                continue
+            }
+        }
     }
 
     $copyArgs = @('copy', $stage, "${Remote}:") + $script:driveFlags
@@ -511,6 +556,9 @@ try {
 }
 finally {
     if ((Get-Location -Stack -ErrorAction SilentlyContinue).Count -gt 0) { Pop-Location }
+    if ($script:stageDir -and (Test-Path -LiteralPath $script:stageDir)) {
+        Remove-Item -LiteralPath $script:stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($script:worktreeMade) {
         # Removed whatever happened above; a failure to remove is said, with the path, never hidden.
         try {

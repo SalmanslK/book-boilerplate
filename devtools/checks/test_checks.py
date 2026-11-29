@@ -233,6 +233,12 @@ class CommitMessageTests(unittest.TestCase):
     def test_comment_lines_are_not_the_message(self):
         self.assertEqual(self.problems("Add the widget\n# Signed-off-by: T <t@example.invalid>\n"), [])
 
+    def test_attribution_on_a_hash_line_is_refused(self):
+        # `git commit -m` keeps `#` lines (its cleanup is "whitespace"): attribution there is recorded.
+        for line in ("# Co-Authored-By: Claude <noreply@anthropic.com>", "#\U0001F916 Generated with Claude Code"):
+            found = self.problems(f"Add the widget\n\n{line}\n")
+            self.assertTrue(any("attribution" in p for p in found), line)
+
     LEDGER = {"docs/defects.md": "## Open\n\n| D12 | 🟡 | Open | x |\n\n## Fixed\n\n- **D7** — was wrong. PR #7.\n",
               "docs/archive/defects-closed.md": "## Fixed\n\n| **D3** | 🟡 | x |\n\n#### D5 — an old one\n"}
 
@@ -916,6 +922,25 @@ class ProtectedPathsTests(RepoTestCase):
         code, out = run_main(protected_paths.main, ["--base", "main"], root=repo.root, env={})
         self.assertEqual(code, 1, "without --staged the index is not read")
         self.assertIn("no rules to apply", out)
+
+    def test_a_local_base_with_a_slash_is_compared_not_skipped(self):
+        # `release/2026` read as "no release remote yet" and passed; only a repository with no remote and no such
+        # ref has nothing to compare.
+        self.repo.git("branch", "release/2026", "main")
+        self.change(FSD_V1, "edited\n")
+        code, out = self.check(base="release/2026")
+        self.assertEqual(code, 1, out)
+        self.assertIn(FSD_V1, out)
+
+    def test_staged_judges_the_commit_being_made(self):
+        # pre-commit runs --staged: a protected change only in the index must be caught before it is committed.
+        self.repo.write(FSD_V1, "edited\n")
+        code, out = run_main(protected_paths.main, ["--staged", "--base", "main"], root=self.repo.root, env={})
+        self.assertEqual(code, 1, out)
+        self.assertIn(FSD_V1, out)
+        self.repo.git("reset", "-q", "--", FSD_V1)
+        code, out = run_main(protected_paths.main, ["--staged", "--base", "main"], root=self.repo.root, env={})
+        self.assertEqual(code, 0, "an unstaged change is not the commit's: " + out)
 
     def test_nothing_protected_changed_passes_with_one_line(self):
         self.change("src/Other.cs")
@@ -2362,6 +2387,42 @@ class TaskRollupTests(unittest.TestCase):
         self.assertIn("widgets.md: the status line does not open with one of", out)
 
 
+class TaskEvidenceTests(RepoTestCase):
+    """task-evidence.py: /book:progress marks a task Built from what it prints, so each merge and the rows
+    that cite it must come out right."""
+
+    def test_each_merge_its_ids_and_the_rows_citing_it(self):
+        evidence = load("task-evidence")
+        repo = self.repo
+        repo.write("docs/plans/widgets.md", PLAN.format(rows=OPEN))
+        repo.commit("Plan")
+        for pr, branch in (("1", "feature/D7-small"), ("12", "fix/Q3-large")):
+            repo.git("checkout", "-q", "-b", branch)
+            repo.write(f"src/{pr}.txt", pr)
+            repo.commit(f"Change for {branch}")
+            repo.git("checkout", "-q", "main")
+            repo.git("merge", "-q", "--no-ff", "-m", f"Merged in {branch} (pull request #{pr})", branch)
+        repo.write("docs/plans/widgets.md", PLAN.format(rows="\n".join([
+            "| 1 | Build it | 3.1 | BE | Built | — | #12 | 2026-09-01 |",
+            "| 2 | Wire it | 3.2 | FE | Built | — | #1 | 2026-09-01 |"])))
+        repo.commit("Progress")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        out = io.StringIO()
+        with mock.patch.object(evidence, "ROOT", repo.root), mock.patch.object(evidence, "DEV", "origin/main"), \
+                mock.patch.object(sys, "argv", ["task-evidence.py", "--all"]), contextlib.redirect_stdout(out):
+            self.assertEqual(evidence.main(), 0)
+        rows = {line.split("|")[1].strip(): line for line in out.getvalue().splitlines()
+                if re.match(r"^\| #\d+ \|", line)}
+        self.assertEqual(set(rows), {"#1", "#12"}, out.getvalue())
+        self.assertIn("`fix/Q3-large`", rows["#12"])
+        self.assertIn("Q3", rows["#12"])
+        self.assertIn("widgets.md 1 (Built)", rows["#12"])
+        self.assertNotIn("widgets.md 2", rows["#12"], "#1 is not #12")
+        self.assertIn("D7", rows["#1"])
+        self.assertIn("widgets.md 2 (Built)", rows["#1"])
+        self.assertNotIn("widgets.md 1", rows["#1"], "#12 does not cite #1")
+
+
 class TaskRowsKeptTests(RepoTestCase):
     """A task row keeps its number and is never deleted, compared with the base branch (_template.md §9)."""
 
@@ -2406,6 +2467,20 @@ class TaskRowsKeptTests(RepoTestCase):
         problems, notice = task_rollup.lost_tasks(self.plans)
         self.assertEqual(problems, [])
         self.assertIn(f"could not compare the task tables with {task_rollup.BASE}", notice)
+
+    def test_a_remote_whose_base_is_not_fetched_fails(self):
+        # Only a repository with no such remote yet (before its first push) has nothing to compare: a remote whose
+        # base was not fetched would otherwise pass the rule unchecked.
+        self.repo.git("update-ref", "-d", f"refs/remotes/{task_rollup.BASE}")
+        self.repo.git("remote", "add", task_rollup.BASE.split("/", 1)[0], "https://example.invalid/project.git")
+        problems, notice = task_rollup.lost_tasks(self.plans)
+        self.assertTrue(any("not fetched" in p for p in problems), (problems, notice))
+
+    def test_a_deleted_plan_loses_its_rows(self):
+        (self.plans / "widgets.md").unlink()
+        problems, notice = task_rollup.lost_tasks(self.plans)
+        self.assertIsNone(notice)
+        self.assertTrue(any("widgets.md" in p and "deleted" in p for p in problems), problems)
 
     def test_check_fails_on_a_deleted_row_and_prints_the_notice_without_origin_dev(self):
         project = self.repo.root / "docs" / "project.md"
@@ -2603,6 +2678,15 @@ class LedgerIdsTests(unittest.TestCase):
         not_fixed = "D4 is not fixed yet."
         match = next(self.ledger_ids.ID.finditer(not_fixed))
         self.assertIsNone(self.ledger_ids.citation_flag("open", self.ledger_ids.own_words(not_fixed, match)))
+
+    def test_an_un_word_is_open(self):
+        # `\bun\b` never matched inside "unanswered": the question then read as answered.
+        for line in ("Q7 is unanswered.", "D4 remains unresolved.", "D5 unfixed in this build."):
+            with self.subTest(line):
+                match = next(self.ledger_ids.ID.finditer(line))
+                self.assertIsNone(self.ledger_ids.citation_flag("open", self.ledger_ids.own_words(line, match)))
+                self.assertEqual("closed, cited as open",
+                                 self.ledger_ids.citation_flag("resolved", self.ledger_ids.own_words(line, match)))
 
 
 # ---------------------------------------------------------------- check-code-rules

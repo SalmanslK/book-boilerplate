@@ -40,7 +40,10 @@ copy, where the reviewed rules live; only when neither holds it (the first landi
 its own. `read_only` and `applied` must be present and non-empty, or there is nothing to judge.
 The output names which copy judged.
 
-    python devtools/checks/check-protected-paths.py [--base origin/dev] [--head HEAD]
+    python devtools/checks/check-protected-paths.py [--base origin/dev] [--head HEAD] [--staged]
+
+`--staged` (pre-commit) judges the index, the commit being made, against the merge base; a path the index
+changes from HEAD has no accepted commit yet, so it is never excused.
 
 A change already in dev's history from before this check existed cannot be removed without rewriting
 history; `[guard] accepted_rewrites` in factory.toml (as the base holds it) excuses it by its full commit and
@@ -81,11 +84,11 @@ import book_config  # noqa: E402
 
 FACTORY_TOML = "devtools/factory/factory.toml"
 def configured_base(root: Path) -> str:
-    """`base_ref` in devtools/factory/factory.toml (origin/dev when it names none): the branch work merges into."""
+    """`base_ref` in devtools/factory/factory.toml (origin/main when it names none): the branch work merges into."""
     try:
-        return str(book_config.load(root).get("base_ref") or "origin/dev")
+        return str(book_config.load(root).get("base_ref") or book_config.DEFAULT_BASE)
     except (OSError, ImportError, ValueError):
-        return "origin/dev"
+        return book_config.DEFAULT_BASE
 
 
 # Where the reviewed rules live when the destination holds none yet: the base branch.
@@ -183,9 +186,11 @@ def accepted_rewrites(entries: object, where: str) -> dict[tuple[str, str], str]
     return found
 
 
-def changed(merge_base: str, head: str, root: Path) -> list[tuple[str, str]]:
-    """(status letter, path) for every path the branch changed; renames off, so a rename is D + A."""
-    out = must(git("diff", "--no-renames", "--no-ext-diff", "--name-status", "-z", merge_base, head, root=root),
+def changed(merge_base: str, head: str | None, root: Path) -> list[tuple[str, str]]:
+    """(status letter, path) for every path the branch changed; renames off, so a rename is D + A. A `head` of
+    None reads the staged index instead of a commit."""
+    sides = [merge_base, head] if head is not None else ["--cached", merge_base]
+    out = must(git("diff", "--no-renames", "--no-ext-diff", "--name-status", "-z", *sides, root=root),
                "diff --name-status")
     fields = out.split("\0")
     if fields and fields[-1] == "":
@@ -325,8 +330,12 @@ def main(argv: list[str] | None = None, root: Path = ROOT, env: dict[str, str] |
     try:
         base = option(args, "--base", f"origin/{destination}" if destination else REVIEWED)
         head = option(args, "--head", "HEAD")
+        # Only a repository with no remote at all and no such ref is before its first push: a local
+        # `release/2026` is a base to compare with, not a remote that does not exist yet.
         remote = base.split("/", 1)[0] if "/" in base else ""
-        if remote and not destination and remote not in must(git("remote", root=root), "remote").split():
+        resolves = git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}",
+                       root=root).returncode == 0
+        if remote and not destination and not resolves and not must(git("remote", root=root), "remote").split():
             # Book D109: before a new repository's first push there is no base, so nothing it holds to protect.
             print(f"{NAME}: nothing to compare — no {remote} remote yet, so {base} cannot exist; "
                   "this check runs from the first commit after the push")
@@ -338,9 +347,12 @@ def main(argv: list[str] | None = None, root: Path = ROOT, env: dict[str, str] |
         rules, source = rules_for(base, base_commit, head, head_commit, root, "--staged" in args)
         accepted = {**ACCEPTED, **rules.get("accepted", {})} if accepted is None else accepted
         fork = merge_base.stdout.strip()
-        changes = changed(fork, head_commit, root)
+        staged = "--staged" in args
+        changes = changed(fork, None if staged else head_commit, root)
+        # The index's own changes have no commit yet, so no accepted rewrite can excuse them.
+        unexcusable = {path for _, path in changed(head_commit, None, root)} if staged else set()
         found = [line for path, line in offences(changes, rules)
-                 if not excused(path, fork, head_commit, accepted, root)]
+                 if path in unexcusable or not excused(path, fork, head_commit, accepted, root)]
         twice = second_captures(changes, base_commit, head_commit,
                                 snapshot_folders(base_commit, rules["links_file"], root), root)
     except CouldNotCheck as error:

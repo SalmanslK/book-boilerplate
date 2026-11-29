@@ -773,7 +773,7 @@ IN_PLACE_EDITORS = frozenset({"sed", "perl"})
 # `-i` anywhere in a cluster of short flags edits in place: `sed -Ei`, `perl -pi`, `perl -0pi.bak`.
 IN_PLACE_FLAG = re.compile(r"^(--in-place|-[A-Za-z0-9]*i)")
 WRITES_ALL_ARGS = frozenset({
-    "rm", "mv", "touch", "truncate", "tee", "shred", "unlink",
+    "rm", "mv", "touch", "truncate", "tee", "shred", "unlink", "chmod", "chown", "chgrp",
     "remove-item", "move-item", "new-item", "set-content", "add-content", "clear-content",
     "out-file", "rename-item", "ri", "mi", "ni", "sc", "ac", "del", "erase", "rd", "rmdir",
 })
@@ -930,10 +930,25 @@ class Repo:
     def on_base(self, rel: str) -> bool:
         """Whether the file already exists on the base branch (`base_ref` in factory.toml)."""
         listing = self._base_listing(posixpath.dirname(rel))
-        return listing is not None and rel in listing
+        if listing is None:
+            # git answered but could not list: "not on base" would make an applied file editable.
+            raise GitUnavailable(f"git could not list {rules().base_ref} to tell whether {rel} is applied")
+        return rel in listing
 
     def current_branch(self, cwd: str | None = None) -> str | None:
-        return self._git("rev-parse", "--abbrev-ref", "HEAD", cwd=cwd)
+        """
+        The branch checked out at `cwd`; "HEAD" when detached; None only for a folder that does not exist. A git
+        that cannot name it raises GitUnavailable: read as None, a commit on a protected branch would pass.
+        symbolic-ref names the branch before its first commit too.
+        """
+        if cwd and not os.path.isdir(cwd):
+            return None
+        name = self._git("symbolic-ref", "--short", "-q", "HEAD", cwd=cwd)
+        if name:
+            return name
+        if self._git("rev-parse", "--verify", "-q", "HEAD", cwd=cwd) is not None:
+            return "HEAD"
+        raise GitUnavailable("git could not name the checked-out branch")
 
     def upstream_branch(self, cwd: str | None = None) -> str | None:
         upstream = self._git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}", cwd=cwd)
@@ -1279,8 +1294,20 @@ def absolute_path(target: str, cwd: str) -> str:
     return posixpath.normpath(text if os.path.isabs(text) else posixpath.join(cwd.replace("\\", "/"), text))
 
 
+GATE_MARKER = re.compile(r"(^|/)\.git/(worktrees/[^/]+/)?(factory-review-verdict|factory-local-ci)$", re.IGNORECASE)
+GATE_MARKER_FINDING = Finding(
+    "gate-marker", DENY,
+    "`book pr open` trusts .git/factory-review-verdict and .git/factory-local-ci. Only `book reviewed` (after "
+    "/book:self-review) and devtools/checks/ci-local.sh write them: run those instead.", None)
+
+
 def git_config_file_findings(target: str, cwd: str) -> list[Finding]:
-    if target.strip() and GIT_CONFIG_FILE.search(absolute_path(target, cwd)):
+    if not target.strip():
+        return []
+    absolute = absolute_path(target, cwd)
+    if GATE_MARKER.search(absolute):
+        return [GATE_MARKER_FINDING]
+    if GIT_CONFIG_FILE.search(absolute):
         return [hidden("This writes git's own configuration, where an include, an alias or a command setting "
                        "would hide what later git commands run.")]
     return []
@@ -2354,12 +2381,24 @@ def git_subcommand(args: list[str]) -> int:
     return index
 
 
+OTHER_REPOSITORY_FINDING = Finding(
+    "other-repository", DENY,
+    "`--git-dir`, `--work-tree`, GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and GIT_COMMON_DIR point git at another "
+    "repository, checkout or index than the folder the guard reads its branch from, so it cannot tell where this "
+    "lands. Run git in that folder: `cd` there or use `git -C <folder>`.", None)
+OTHER_REPOSITORY_IN_ENV = re.compile(r"^(GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_COMMON_DIR|GIT_OBJECT_DIRECTORY)=",
+                                     re.IGNORECASE)
+
+
 def git_findings(args: list[str], cwd: str, repo: Repo) -> list[Finding]:
     index = git_subcommand(args)
+    findings: list[Finding] = []
+    if any(arg in ("--git-dir", "--work-tree") or arg.startswith(("--git-dir=", "--work-tree="))
+           for arg in args[:index]):
+        findings.append(OTHER_REPOSITORY_FINDING)
     for position, arg in enumerate(args[:index]):
         if arg == "-C" and position + 1 < index:
             cwd = change_dir(cwd, args[position + 1], repo)
-    findings: list[Finding] = []
     # An alias set for one command hides that command: `git -c alias.x=push x origin dev` is a push.
     if any(arg in ("-c", "--config-env") and args[i + 1].lower().startswith("alias.")
            or arg.lower().startswith("--config-env=alias.") for i, arg in enumerate(args[:index]) if i + 1 < len(args)):
@@ -2462,6 +2501,16 @@ def git_findings(args: list[str], cwd: str, repo: Repo) -> list[Finding]:
             "branch-delete", DENY, "Never delete a branch. Say it looks done, and stop there.", None))
     elif sub in ("branch", "update-ref") and (local := local_ref_findings(sub, rest)):
         findings += local
+    elif sub in ("checkout", "switch") and recreated_branch(sub, rest) in rules().protected_branches:
+        findings.append(MOVE_PROTECTED_FINDING)  # `-B dev` / `-C dev` resets dev to the start point
+    elif sub == "reset" and resets_branch(rest):
+        known = repo.knows(cwd)
+        branch = repo.current_branch(cwd if known else None)
+        target = next((arg for arg in reset_positional(rest)), "")
+        if branch in rules().protected_branches and target not in (f"origin/{branch}", "@{u}", "@{upstream}"):
+            findings.append(MOVE_PROTECTED_FINDING)
+        elif not known:
+            findings.append(UNKNOWN_CHECKOUT_FINDING)
     elif sub in ("commit", "merge", "rebase", "cherry-pick", "revert", "am"):
         known = repo.knows(cwd)
         branch = repo.current_branch(cwd if known else None)
@@ -2485,6 +2534,36 @@ MOVE_PROTECTED_FINDING = Finding(
     "move-protected-branch", DENY,
     "This moves or replaces a protected branch in this checkout. dev takes pull requests only; "
     "qa, uat and main are reached by promotion.", None)
+
+
+def recreated_branch(sub: str, rest: list[str]) -> str | None:
+    """The branch `git checkout -B <b>` or `git switch -C|--force-create <b>` creates or resets; else None."""
+    flags = ("-B",) if sub == "checkout" else ("-C", "--force-create")
+    for index, arg in enumerate(rest):
+        if arg == "--":
+            break
+        if arg in flags and index + 1 < len(rest):
+            return re.sub(r"^refs/heads/", "", rest[index + 1])
+        for flag in flags:
+            if flag.startswith("--") and arg.startswith(flag + "="):
+                return arg.split("=", 1)[1]
+            if not flag.startswith("--") and arg.startswith(flag) and len(arg) > len(flag):
+                return arg[len(flag):]
+    return None
+
+
+def reset_positional(rest: list[str]) -> list[str]:
+    """`git reset`'s revision and paths before any `--`."""
+    before = rest[:rest.index("--")] if "--" in rest else rest
+    return [arg for arg in before if not arg.startswith("-")]
+
+
+def resets_branch(rest: list[str]) -> bool:
+    """Whether `git reset …` moves the checked-out branch: a revision other than HEAD, and no paths after `--`."""
+    if "--" in rest and rest[rest.index("--") + 1:]:
+        return False
+    targets = reset_positional(rest)
+    return bool(targets) and targets[0] not in ("HEAD", "@")
 
 
 def local_ref_findings(sub: str, rest: list[str]) -> list[Finding]:
@@ -2685,6 +2764,8 @@ def environment_findings(segment: list[str], assignments: list[str] | None = Non
         findings.append(HOOKS_PATH_FINDING)  # git reads core.hooksPath from GIT_CONFIG_* too
     if any(ALIAS_IN_ENV.match(assignment) for assignment in assignments):
         findings.append(GIT_ALIAS_FINDING)
+    if any(OTHER_REPOSITORY_IN_ENV.match(assignment) for assignment in assignments):
+        findings.append(OTHER_REPOSITORY_FINDING)
     for assignment in assignments:
         key = GIT_CONFIG_KEY_IN_ENV.match(assignment)
         command = GIT_COMMAND_IN_ENV.match(assignment)
@@ -2787,6 +2868,16 @@ def git_restored_paths(sub: str, rest: list[str], cwd: str, repo: Repo) -> tuple
         if verb in ("list", "show", "drop", "clear", "create", "store", "branch"):
             return [], False
         return resolve(after_dashes, False) if after_dashes else ([], False)
+    # Whole-tree restores from a revision: `reset --hard|--merge|--keep <rev>`, `read-tree -u <rev>`, and
+    # `checkout-index -a|-f`, which writes the index's copy (one `update-index --cacheinfo` may have changed).
+    if sub == "reset" and any(arg in ("--hard", "--merge", "--keep") for arg in rest) and resets_branch(rest):
+        return resolve(["."], True)
+    if sub == "read-tree" and any(arg == "-u" or re.fullmatch(r"-[a-z]*u[a-z]*", arg) for arg in rest) \
+            and positional(rest):
+        return resolve(["."], True)
+    if sub == "checkout-index" and any(arg in ("-a", "--all", "-f", "--force") or re.fullmatch(r"-[a-z]*[af][a-z]*", arg)
+                                       for arg in rest):
+        return resolve(positional(rest) or ["."], True)
     return [], False
 
 
@@ -2868,6 +2959,17 @@ def push_findings(rest: list[str], cwd: str, repo: Repo) -> list[Finding]:
     return findings
 
 
+def db_host(text: str) -> str:
+    """A connection string's host, without quotes, port or SQL Server instance: `[::1]:5432` is `::1`."""
+    host = text.strip().strip("'\"").lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    if host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    host = host.split("\\", 1)[0]
+    return "localhost" if host in (".", "(local)", "(localdb)") else host
+
+
 def dotnet_ef_findings(args: list[str]) -> list[Finding]:
     findings: list[Finding] = []
     if any(arg in ("-s", "--startup-project") or arg.startswith("--startup-project=") for arg in args):
@@ -2875,10 +2977,14 @@ def dotnet_ef_findings(args: list[str]) -> list[Finding]:
             "ef-startup-project", DENY,
             "Never pass --startup-project to dotnet ef — the design-time factory in Persistence is the "
             "one that refuses a non-local host.", None))
-    connection = flag_value(args, "--connection")
-    if connection:
-        host = re.search(r"(?:Host|Server)\s*=\s*([^;,]+)", connection, re.IGNORECASE)
-        if host and host.group(1).strip().lower() not in LOCAL_DB_HOSTS:
+    # Every --connection (the last wins in dotnet ef), every host key in each, every host of a multi-host list.
+    hosts = [db_host(host)
+             for connection in flag_values(args, "--connection")
+             for value in re.findall(r"(?:^|;)\s*(?:Host|Server|Data\s*Source|Address|Addr|Network\s*Address)\s*=\s*"
+                                     r"([^;]*)", connection.strip("'\""), re.IGNORECASE)
+             for host in re.sub(r"^tcp:", "", value.strip(), flags=re.IGNORECASE).split(",")]
+    if hosts:
+        if any(host not in LOCAL_DB_HOSTS for host in hosts if host):
             findings.append(Finding(
                 "ef-remote-database", DENY,
                 "dotnet ef points at a database that is not on this machine. Migrations reach shared "
@@ -2918,6 +3024,80 @@ def in_place_files(name: str, args: list[str]) -> list[str]:
     return files if scripted else files[1:]
 
 
+UNNAMED_WRITE_FINDING = Finding(
+    "unnamed-write", ASK,
+    "This writes files the guard cannot name before it runs (an archive or a patch unpacked, a copy tool whose "
+    "options it does not read, a script's own writes, a file hidden from git), so it cannot tell whether one is "
+    "the guard, its settings or a protected file. A person confirms it.", None)
+DOT_NET_FILE_CALL = re.compile(r"\[(system\.)?io\.(file|directory)\]::\s*(write|append|copy|move|delete|create|"
+                               r"replace|open|setattributes)", re.IGNORECASE)
+PYTHON_WRITES = re.compile(r"open\s*\([^)]*['\"][rbt+]*[wax]|\.write_(text|bytes)\s*\(|os\.(remove|unlink|rename|"
+                           r"replace|rmdir|chmod)\s*\(|shutil\.|\.unlink\s*\(|\.rename\s*\(|\.replace\s*\(|subprocess|"
+                           r"os\.system", re.IGNORECASE)
+AWK_WRITES = re.compile(r"print[f]?\b[^;}]*>|system\s*\(|\|\s*getline|fflush", re.IGNORECASE)
+
+
+def curl_wget_targets(name: str, args: list[str]) -> list[str] | None:
+    """The files `curl -o` / `wget -O` write; None when they write one under a name the guard cannot read."""
+    long_option, letter = ("--output", "o") if name == "curl" else ("--output-document", "O")
+    found, remote_named = [], False
+    for index, arg in enumerate(args):
+        if arg.startswith(long_option + "="):
+            found.append(arg.split("=", 1)[1])
+        elif arg == long_option and index + 1 < len(args):
+            found.append(args[index + 1])
+        elif re.fullmatch(rf"-[A-Za-z]*{letter}", arg) and index + 1 < len(args):
+            found.append(args[index + 1])
+        elif re.fullmatch(rf"-{letter}.+", arg):
+            found.append(arg[2:])
+        elif name == "curl" and (arg in ("--remote-name", "--remote-name-all", "--output-dir", "--create-dirs")
+                                 or re.fullmatch(r"-[A-Za-z]*O[A-Za-z]*", arg)):
+            remote_named = True
+        elif name == "wget" and (arg.startswith(("--directory-prefix", "-P"))):
+            remote_named = True
+    if name == "wget" and not found:
+        remote_named = True  # wget saves under the URL's name
+    found = [target for target in found if target != "-"]
+    return None if remote_named else found
+
+
+def unnamed_write_findings(name: str, args: list[str], first_word: str) -> list[Finding]:
+    """The writers whose targets the guard does not read: each asks."""
+    lowered = [arg.lower() for arg in args]
+    writes = False
+    if name in ("xcopy", "robocopy", "expand-archive", "mklink"):
+        writes = True
+    elif DOT_NET_FILE_CALL.search(first_word) or any(DOT_NET_FILE_CALL.search(arg) for arg in args):
+        writes = True
+    elif name in ("curl", "wget"):
+        writes = curl_wget_targets(name, args) is None
+    elif name == "patch":
+        writes = "--dry-run" not in lowered
+    elif name in ("tar", "bsdtar"):
+        lead = next((arg for arg in args if not arg.startswith("--")), "")
+        writes = "--extract" in lowered or "--get" in lowered or (
+            bool(re.fullmatch(r"-?[A-Za-z]*x[A-Za-z]*", lead)) and not lead.startswith("--"))
+    elif name in ("unzip", "gunzip", "bunzip2", "unxz", "zstd", "unrar"):
+        writes = not any(arg in ("-l", "-t", "-v", "-z", "-Z", "-c", "-p", "--list", "--test", "--stdout")
+                         for arg in args)
+    elif name in ("7z", "7za", "7zr"):
+        writes = bool(args) and args[0].lower() in ("x", "e", "a", "u", "d", "rn")
+    elif PYTHONS.match(name) and "-c" in args:
+        code = args[args.index("-c") + 1] if args.index("-c") + 1 < len(args) else ""
+        writes = bool(PYTHON_WRITES.search(code))
+    elif name in ("awk", "gawk", "mawk", "nawk"):
+        writes = any(AWK_WRITES.search(arg) for arg in args if not arg.startswith("-")) or "-f" in args
+    elif name == "git":
+        index = git_subcommand(args)
+        sub, rest = (args[index], args[index + 1:]) if index < len(args) else ("", [])
+        if sub == "apply":
+            writes = not any(arg in ("--check", "--stat", "--numstat", "--summary") for arg in rest)
+        elif sub == "update-index":
+            writes = any(arg.startswith(("--assume-unchanged", "--skip-worktree", "--chmod", "--cacheinfo",
+                                         "--index-info", "--add", "--remove", "--force-remove")) for arg in rest)
+    return [UNNAMED_WRITE_FINDING] if writes else []
+
+
 def write_targets(name: str, args: list[str]) -> list[str]:
     positional = [arg for arg in args if not arg.startswith("-")]
     if name in IN_PLACE_EDITORS:
@@ -2940,6 +3120,8 @@ def write_targets(name: str, args: list[str]) -> list[str]:
         return [destination] if destination else positional[-1:]
     if name == "dd":
         return [arg[3:] for arg in args if arg.startswith("of=")]
+    if name in ("curl", "wget"):
+        return curl_wget_targets(name, args) or []
     return []
 
 
@@ -3680,6 +3862,27 @@ FIND_WIDENING = frozenset({"-o", "-or", ",", "!", "-not", "-path", "-ipath", "-w
                            "-iregex"})
 
 
+def tracked_matches(starts: list[str], names: list[str], cwd: str, repo: Repo) -> list[str]:
+    """The tracked files under `starts` whose name is one of `names`, as absolute paths; none when a name is a glob,
+    a start is outside the project, or git does not list them."""
+    if not names or any(any(char in name for char in "*?[") for name in names):
+        return []
+    wanted = {name.lower() for name in names}
+    found = []
+    for start in starts:
+        rel = whole_target(start, cwd, repo.root, pathspec=True)
+        if rel is None:
+            return []
+        try:
+            listed = repo._git("ls-files", "-z", "--", "." if rel in ("", ".") else rel)
+        except GitUnavailable:
+            return []
+        if listed is None:
+            return []
+        found += [path for path in listed.split("\0") if path and path.rsplit("/", 1)[-1].lower() in wanted]
+    return [posixpath.join(repo.root.replace("\\", "/"), path) for path in found]
+
+
 def find_findings(args: list[str], raw_args: list[str], cwd: str, repo: Repo, depth: int) -> list[Finding]:
     """
     `find <folders> … -exec <command> {} ;` runs the command on what it finds, `-delete` removes it and
@@ -3710,8 +3913,11 @@ def find_findings(args: list[str], raw_args: list[str], cwd: str, repo: Repo, de
             position += 1 + FIND_FILE_WRITERS[word]
             continue
         if word == "-delete":
-            findings += shell_findings("rm -rf " + " ".join(quoted(target) for target in reached), cwd, repo, False,
-                                       depth + 1)
+            # A plain name the project tracks is judged as the files it is, so the rule given is the one they meet
+            # (`-name guard-config.json` is the guard's file, not a snapshot); a glob, or nothing tracked, as before.
+            tracked = tracked_matches(starts or ["."], names, cwd, repo)
+            findings += shell_findings("rm -rf " + " ".join(quoted(target) for target in tracked or reached), cwd, repo,
+                                       False, depth + 1)
         elif word in FIND_EXEC:
             end = position + 1
             while end < len(expression) and raw_expression[end] not in (LITERAL[";"], ";", "+"):
@@ -4059,6 +4265,7 @@ def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: 
         elif name == "rclone":
             findings += rclone_findings(args)
         findings += banned_tool_findings(name, args)
+        findings += unnamed_write_findings(name, args, raw[0] if raw else "")
 
         if name in ("ssh", "scp", "rsync", "az", "kubectl", "helm") or (
             name in ("docker", "docker-compose", "podman") and ("compose" in args or name == "docker-compose")
@@ -4210,7 +4417,29 @@ def decide(findings: list[Finding], mode: str) -> dict | None:
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", **output}}
 
 
+def base_mode() -> str | None:
+    """The mode guard-config.json holds on the base branch (`base_ref`); None when that cannot be read."""
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=HERE, capture_output=True, text=True,
+                             timeout=10)
+        if top.returncode != 0:
+            return None
+        rel = os.path.relpath(CONFIG_PATH, top.stdout.strip()).replace(os.sep, "/")
+        shown = subprocess.run(["git", "show", f"{rules().base_ref}:{rel}"], cwd=top.stdout.strip(),
+                               capture_output=True, text=True, timeout=10)
+        if shown.returncode != 0:
+            return None
+        return str(json.loads(shown.stdout).get("mode", "enforce")).lower()
+    except Exception:  # noqa: BLE001 — any failure reads as "not warn": the guard then enforces
+        return None
+
+
 def load_mode() -> str:
+    """
+    `FACTORY_GUARD_MODE`, set by the person outside the session, else guard-config.json — whose `warn` holds only
+    when the base branch holds it too: the file is in the repository, so one write a session makes to it, by a
+    tool the guard does not know writes, must not turn every refusal into a warning.
+    """
     override = os.environ.get("FACTORY_GUARD_MODE", "").strip().lower()
     if override in ("warn", "enforce"):
         return override
@@ -4218,6 +4447,8 @@ def load_mode() -> str:
         with open(CONFIG_PATH, encoding="utf-8") as handle:
             mode = str(json.load(handle).get("mode", "enforce")).lower()
     except (OSError, ValueError, AttributeError):  # unreadable, not JSON, or not an object
+        return "enforce"
+    if mode == "warn" and base_mode() != "warn":
         return "enforce"
     return mode if mode in ("warn", "enforce") else "enforce"
 
@@ -4267,23 +4498,43 @@ def main() -> int:
     try:
         return guard()
     except Exception as error:  # noqa: BLE001 — see the docstring
-        sys.stdout.write(json.dumps(did_not_run(LAST_TOOL[0], f"unexpected {type(error).__name__}")))
+        sys.stdout.write(json.dumps(did_not_run(LAST_TOOL[0], f"unexpected {type(error).__name__}", *LAST_CALL)))
         return 0
 
 
 LAST_TOOL = [""]  # the tool of the call being judged, for did_not_run after a crash
+LAST_CALL: list = [None, None]  # its payload and project root
 
 
-def did_not_run(tool: str, why: str) -> dict:
+def unjudged_read_is_safe(payload: dict | None, root: str | None) -> bool:
+    """A read the guard may let through unjudged: inside the project, naming no credential store."""
+    if not payload or not root:
+        return False
+    tool_input = payload.get("tool_input") or {}
+    cwd = str(payload.get("cwd") or root)
+    target = str(tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path") or cwd)
+    try:
+        absolute = absolute_path(target, cwd)
+        top = absolute_path(root, root)
+        lowered = absolute.lower() + "/"
+        markers = private_markers()
+    except Exception:  # noqa: BLE001 — what cannot be read as a path is no safe read
+        return False
+    inside = absolute == top or absolute.startswith(top.rstrip("/") + "/")
+    return inside and not any(marker.lower() in lowered for marker in markers)
+
+
+def did_not_run(tool: str, why: str, payload: dict | None = None, root: str | None = None) -> dict:
     """
     The guard could not judge this call. It refuses anything that could write, run a command or reach
     a protected file — a guard that fails open turns every rule off for the session — and lets a plain
-    read through with a note, so the session can still look at what broke.
+    read inside the project through with a note, so the session can still look at what broke. A read
+    outside it, or of a credential store, is refused: unjudged, it could reach a person's private settings.
     A person repairs the guard; a session cannot route around it.
     """
-    message = (f"guard: did not run — {why}. Reads still work; writes and commands are refused until a person "
-               "repairs the guard (devtools/README.md, the guard). Report this.")
-    if tool in READ_TOOLS:
+    message = (f"guard: did not run — {why}. Reads inside the project still work; writes, commands and other "
+               "reads are refused until a person repairs the guard (devtools/README.md, the guard). Report this.")
+    if tool in READ_TOOLS and unjudged_read_is_safe(payload, root):
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": message}}
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                    "permissionDecisionReason": message}}
@@ -4299,12 +4550,13 @@ def guard() -> int:
         return 0
     LAST_TOOL[0] = str(payload.get("tool_name", ""))
     root = find_root(payload)
+    LAST_CALL[:] = [payload, root]
     mode = load_mode()
     try:
         findings = evaluate(payload, Repo(root))
     except (RulesUnavailable, GitUnavailable) as error:
         # Refuse, rather than allow: a guard that did not run must not look like one that passed.
-        sys.stdout.write(json.dumps(did_not_run(LAST_TOOL[0], str(error))))
+        sys.stdout.write(json.dumps(did_not_run(LAST_TOOL[0], str(error), payload, root)))
         return 0
     decision = decide(findings, mode)
     if decision is not None:

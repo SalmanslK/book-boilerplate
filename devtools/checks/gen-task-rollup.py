@@ -454,11 +454,11 @@ def splice(text: str, marker: str, table: str, problems: list[str]) -> str:
 
 
 def configured_base(root: Path) -> str:
-    """`base_ref` in devtools/factory/factory.toml (origin/dev when it names none): the branch work merges into."""
+    """`base_ref` in devtools/factory/factory.toml (origin/main when it names none): the branch work merges into."""
     try:
-        return str(book_config.load(root).get("base_ref") or "origin/dev")
+        return str(book_config.load(root).get("base_ref") or book_config.DEFAULT_BASE)
     except (OSError, ImportError, ValueError):
-        return "origin/dev"
+        return book_config.DEFAULT_BASE
 
 
 BASE = configured_base(ROOT)
@@ -507,15 +507,41 @@ def lost_tasks(plans: Path = PLANS, base: str = BASE) -> tuple[list[str], str | 
     problems, and a notice when the comparison could not run (no `base` to compare with).
     """
     if git(plans, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode != 0:
-        return [], (f"could not compare the task tables with {base} (not fetched, or not a git repository) - "
-                    "the rule that a task row is never deleted was not checked")
+        if git(plans, "rev-parse", "--is-inside-work-tree").stdout.strip() != "true":
+            return [], (f"could not compare the task tables with {base} (the plans are not in a git checkout) - "
+                        "the rule that a task row is never deleted was not checked")
+        remotes = git(plans, "remote")
+        remote = base.split("/", 1)[0] if "/" in base else ""
+        if remotes.returncode == 0 and remote and remote not in remotes.stdout.split():
+            # Before the first push there is no base, so nothing it holds to protect.
+            return [], (f"could not compare the task tables with {base} (no {remote} remote yet) - "
+                        "the rule that a task row is never deleted was not checked")
+        return [f"could not compare the task tables with {base} (not fetched, or git failed) - fetch it: the rule "
+                "that a task row is never deleted cannot pass unchecked"], None
+    listed = git(plans, "-c", "core.quotePath=false", "ls-tree", "--name-only", "-z", base, "--", ".")
+    if listed.returncode != 0:
+        return [f"could not list the plans on {base} ({listed.stderr.strip()})"], None
+    on_base = {name for name in listed.stdout.split("\0") if name.endswith(".md") and not name.startswith("_")}
     problems: list[str] = []
+    # A plan deleted whole loses every row it had: judged from the base's list, not only the plans still here.
+    for name in sorted(on_base - {path.name for path in plans.glob("*.md")}):
+        shown = git(plans, "show", f"{base}:./{name}")
+        if shown.returncode != 0:
+            problems.append(f"could not read {name} on {base} ({shown.stderr.strip()})")
+            continue
+        old, _ = task_table(plans / name, shown.stdout)
+        if old:
+            problems.append(f"{name}: the plan is on {base} with {len(old)} task rows and deleted here - a task row "
+                            "is never deleted (mark the plan's rows Dropped or Moved instead)")
     for path in sorted(plans.glob("*.md")):
         if path.name.startswith("_"):
             continue
+        if path.name not in on_base:
+            continue  # a new plan: nothing to compare with
         before = git(plans, "show", f"{base}:./{path.name}")
         if before.returncode != 0:
-            continue  # a new plan: nothing to compare with
+            problems.append(f"could not read {path.name} on {base} ({before.stderr.strip()})")
+            continue
         old, _ = task_table(path, before.stdout)
         if not old:
             continue

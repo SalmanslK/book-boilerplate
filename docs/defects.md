@@ -142,3 +142,7 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D111** — a new Book's self-tests failed: three comments in `devtools/skills/` cited ids its empty ledger does not define. Fixed in v1.7.1.
 - **D112** — the shared approvals let a session write a file or run a program without asking (`git diff --output`, `git fetch --upload-pack`, `defects classify --apply`). Fixed in v1.7.2.
 - **D113** — the 1.7.2 approvals still let `git grep -rO<program>`, `git fetch origin +dev:main` and `dotnet build -p:OutputPath=…` through without asking. Fixed in v1.7.3.
+- **D114** — the 1.7.3 approvals still let `git branch --list --no-list -D` and `review-scope --range=--output=<file>` through. The shared settings now approve no command. Fixed in v1.7.4.
+- **D115** — the guard let some calls through that it exists to stop: another repository named by `--git-dir` or `GIT_DIR`, a protected branch moved by `checkout -B`, `switch -C` or `reset`, files written by tools it did not list, and a guard that could not run let private reads through. Fixed in v1.7.4.
+- **D116** — several checks read a failure as a pass: a git or settings error, an unfetched base, a missing lock, or a file git could not read gave "nothing to check" and exit 0. Fixed in v1.7.4.
+- **D117** — the skill scripts and the packs' checks passed on errors: an unreadable FSD diff read as no change, a bad `--since` ref compared nothing, an empty test run or a `jq` error passed, and the Drive publisher could put a credential from the remote URL into a Doc. Fixed in v1.7.4.

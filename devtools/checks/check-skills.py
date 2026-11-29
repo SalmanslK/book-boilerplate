@@ -19,7 +19,7 @@ For each `.claude/skills/<folder>/SKILL.md`:
    listing cuts at 1,536).
 4. It ends with a `## What next` section: every skill says what comes after it.
 
-For each `.claude/agents/<name>.md` (the Book's agents): a frontmatter block whose keys are ones Claude
+For each `.claude/agents/<name>.md` (the project's own agents, if it has any; the Book's are the plugin's): a frontmatter block whose keys are ones Claude
 Code reads for an agent, `name` equal to the file's name, a description within the same limit, and a
 `tools` list - an agent with no tools list inherits every tool, which a reviewer must not.
 

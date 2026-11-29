@@ -87,8 +87,9 @@ not a matter of taste. Why each exists: [`docs/architecture.md`](docs/architectu
 ## Building and testing
 
 - **The self-tests are the build.** Before committing, run the suites the change touches:
-  `python devtools/checks/run-self-tests.py <folder>` for `devtools/factory/hooks`, `devtools/factory`
-  and `devtools/checks` ([how](tests/CLAUDE.md)). A change to the guard or a shared check runs all three.
+  `python devtools/checks/run-self-tests.py <folder>` for `devtools/factory/hooks`, `devtools/factory`,
+  `devtools/checks` and `devtools/skills` (`[commands] self_tests`; [how](tests/CLAUDE.md)). A change to the
+  guard or a shared check runs all four.
 - The local CI run (`sh devtools/checks/ci-local.sh`) runs the repository checks, the self-tests, and
   `[commands]` from the settings (an empty command is N/A).
 

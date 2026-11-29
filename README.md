@@ -69,6 +69,8 @@ the documents init wrote from skeletons, plans, ledgers, `requirements/`.
 What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed).
 
+**1.7.4** (book plugin v1.0.4): four fixes (D114-D117). The guard, the checks and the skill scripts no longer read a failure as a pass (D115-D117); `book config` exits 3 for a key nothing sets; `book upgrade --apply` names a file settled by hand that the drift check will report. The shared `.claude/settings.json` approves no command. From 1.7.0 it approved the read-only commands the plugin's skills run, for every session; each release's reviews still found one that could write a file or move a branch (`git branch --list --no-list -D`, `book review-scope --range=--output=<file>`). Now each command a skill runs asks, and each person may allow the ones they trust for themselves. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, delete its `permissions` block.
+
 **1.7.3** (book plugin v1.0.3): one fix (D113). The 1.7.2 approvals still let a session run a program or write elsewhere without asking (`git grep -rO<program>`, `git fetch origin +dev:main`, `dotnet build -p:OutputPath=…`), because a list of a command's dangerous flags is never complete. Such a command is now approved in its exact forms only, or not at all: `git grep`, `dotnet build` and `dotnet test` ask, `git fetch` is approved as `git fetch origin`, the self-tests by their four folders, and the plugin's skills search with the Grep tool. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is.
 
 **1.7.2** (book plugin v1.0.2): one fix (D112). The shared approvals in `.claude/settings.json` let a session write a file or run a program without asking: `git diff`, `git log` and `git show` with `--output`, `git fetch --upload-pack`, `git grep -O`, `defects classify --apply`, `pdftotext` to a file. Open rules now end at a word (`git diff *`), the commands that may write are exact, and `ask` rules hold the flags that write or run a program; `devtools/skills/test_skill_permissions.py` matches commands against the rules as Claude Code does. `book verify`'s Drive folder check (N17) reads the guide publisher in `devtools/skills/`. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is.
@@ -118,7 +120,7 @@ step, `python devtools/checks/check-rules.py --write`, committed. A 1.6.0 projec
   `CLAUDE.md`, or `[book] declined`, then take the entry out.
 - **The drift check.** `devtools/factory/book-files.lock` records the Book's files as the upgrade wrote them;
   check-book fails a commit that changes one (`[book] drift_accepted` makes it a warning, with a reason).
-- **Move the plugin pin** to `ref = "v1.0.3"` where the upgrade did not (verify N16 says so).
+- **Move the plugin pin** to `ref = "v1.0.4"` where the upgrade did not (verify N16 says so).
 - **A pack's optional document** the project does not keep: `[book] skip_skeletons = ["docs/ui-standard.md"]`,
   and neither verify nor the upgrade asks for it again.
 - **While a CONFLICT is left** `book_version` stays 1.5.x (`[book] pending_merge`, as in 1.5.1): the move is
@@ -171,6 +173,7 @@ git config core.hooksPath .githooks
 python devtools/checks/run-self-tests.py devtools/factory/hooks
 python devtools/checks/run-self-tests.py devtools/factory
 python devtools/checks/run-self-tests.py devtools/checks
+python devtools/checks/run-self-tests.py devtools/skills
 python devtools/book.py verify
 ```
 

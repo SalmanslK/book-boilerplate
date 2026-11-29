@@ -713,8 +713,13 @@ def link_problems(root: Path, written: list[str]) -> list[str]:
         spec = importlib.util.spec_from_file_location("check_book_links", Path(__file__).with_name("check-book.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.link_problems(written, root)
-    except Exception:  # noqa: BLE001 - check-book unloadable here: the links still get a plain existence check
+        check = module.link_problems
+    except (OSError, ImportError, AttributeError, SyntaxError) as error:
+        # check-book unloadable here: the links still get a plain existence check, and the report says so. An error
+        # inside check-book's own check is not caught: it must not quietly become the weaker check.
+        # ASCII only: this module is imported by book.py, which owns the console's encoding.
+        sys.stderr.write(f"book requirements: check-book.py did not load ({type(error).__name__}: {error}), so the "
+                         "links got only an existence check, not their anchors\n")
         problems = []
         for rel in written:
             for number, line in enumerate((root / rel).read_text(encoding="utf-8").splitlines(), 1):
@@ -723,6 +728,7 @@ def link_problems(root: Path, written: list[str]) -> list[str]:
                             target).exists():
                         problems.append(f"{rel}:{number}: links to {target}, which does not exist")
         return problems
+    return check(written, root)
 
 
 def import_command(root: Path, apply: bool, today: str) -> tuple[str, bool]:

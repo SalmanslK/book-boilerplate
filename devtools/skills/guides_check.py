@@ -7,7 +7,9 @@ findings for the AI to read. It decides nothing: every line is a candidate, read
     python devtools/skills/guides_check.py [REPO] [--ref origin/dev] [--json]
 
 Reads the guides, the contracts and the ledgers with `git show <ref>:<path>`, never the working tree, so a
-dirty checkout cannot hide drift; the project's settings come from devtools/factory/factory.toml:
+dirty checkout cannot hide drift. It runs the checkout's own ledger reader, check-fe-guides.py and settings
+loader, so it refuses (exit 2) when those differ from the ref's. The project's settings come from
+devtools/factory/factory.toml:
 
   docs/fe-integration-guides/*.md     the guides (`_template.md` is the shape a new one starts from)
   docs/api/api-contracts.md           every implemented route: method, path, auth, request, responses,
@@ -572,7 +574,31 @@ def finding(kind: str, line: int | None, text: str) -> dict:
     return {"kind": kind, "line": line, "text": text}
 
 
+CODE_IT_RUNS = ("devtools/checks/ledger_ids.py", "devtools/checks/check-fe-guides.py", BOOK_CONFIG)
+
+
+def same_code_as_ref(repo: Path, ref: str) -> str:
+    """
+    `ref` as a commit, once the checkout's copies of the code this script runs are the ref's: it reads the ref's
+    data with the checkout's ledger reader, check and loader, and an older or edited copy would read it by other
+    rules. `--end-of-options`: a ref of `--output=<file>` is a revision git refuses, never an option.
+    """
+    verified = run_git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}")
+    if verified.returncode != 0 or not verified.stdout.strip():
+        raise SourceMissing(f"--ref {ref!r} names no commit (fetch it, or name another)")
+    commit = verified.stdout.strip()
+    present = [rel for rel in CODE_IT_RUNS if (repo / rel).is_file()]
+    differs = run_git(repo, "diff", "--name-only", commit, "--", *present) if present else None
+    if differs is not None and differs.returncode != 0:
+        raise SourceMissing(f"git diff against {ref} failed ({differs.stderr.strip()})")
+    if differs is not None and differs.stdout.strip():
+        raise SourceMissing(f"the checkout's {', '.join(differs.stdout.split())} differ from {ref}'s; this script "
+                            f"runs the checkout's code over {ref}'s data, so check out (or pull) {ref} first")
+    return commit
+
+
 def check(repo: Path, ref: str) -> dict:
+    same_code_as_ref(repo, ref)
     bind_ledgers(repo)
     fe = load_check(repo)
     factory = factory_config(repo, ref)

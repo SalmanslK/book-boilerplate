@@ -78,11 +78,19 @@ done
 # Every REPLACE placeholder, as the environment variable name it becomes.
 # `paths(scalars)` walks the whole tree, so a setting nested three deep is found
 # without this script knowing the shape of the file.
-required=$(jq -r '
+# Into a variable first, its status checked: through `| tr` a jq that could not
+# parse the file (a `//` comment or a trailing comma, which .NET accepts) exited 0
+# and the check read "nothing to check".
+if ! required=$(jq -r '
     [ paths(scalars) as $p
       | select(getpath($p) | if type == "string" then ascii_upcase | startswith("REPLACE") else false end)
       | $p | join("__") ]
-    | sort | .[]' "$settings" | tr -d '\r')
+    | sort | .[]' "$settings"); then
+    echo "Cannot parse $settings as JSON (jq failed above), so its REPLACE placeholders cannot be checked." >&2
+    echo "Remove comments and trailing commas: jq reads strict JSON." >&2
+    exit 2
+fi
+required=$(printf '%s' "$required" | tr -d '\r')
 
 if [ -z "$required" ]; then
     echo "No REPLACE placeholders in $settings — nothing to check."

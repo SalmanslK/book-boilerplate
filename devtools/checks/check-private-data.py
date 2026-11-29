@@ -207,8 +207,10 @@ def tracked_lines(root: Path = ROOT):
     for rel in filter(None, git("ls-files", "-z", root=root).split("\0")):
         try:
             data = (root / rel).read_bytes()
-        except OSError:
+        except FileNotFoundError:
             continue  # gone from the working tree
+        except OSError as error:
+            raise GitFailed(f"{rel} could not be read ({type(error).__name__}): a file not read is not scanned")
         if b"\0" in data:
             continue  # binary
         for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):

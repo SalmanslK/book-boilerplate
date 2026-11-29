@@ -61,6 +61,31 @@ class AppsettingsSecretsTests(RepoTestCase):
                 done = self.check(value)
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    def run_check(self, cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run([self.sh, str(HERE / "check-appsettings-secrets.sh"), "--tracked"], cwd=cwd,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+
+    def test_a_connection_string_password_in_any_casing_or_as_pwd_is_refused(self):
+        # Npgsql and SqlClient take `password=`, `PASSWORD=` and `Pwd=` alike.
+        for key in ("password", "PASSWORD", "Pwd", "Password"):
+            with self.subTest(key=key):
+                self.repo.write("src/appsettings.QA.json",
+                                '{ "ConnectionStrings": { "Db": "Host=db;Username=app;%s=%s" } }\n' % (key, self.REAL))
+                done = self.run_check(self.repo.root)
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertNotIn(self.REAL, done.stdout + done.stderr)
+        self.repo.write("src/appsettings.QA.json", '{ "ConnectionStrings": { "Db": "Host=localhost;pwd=postgres" } }\n')
+        done = self.run_check(self.repo.root)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_git_that_fails_is_no_pass(self):
+        # `|| true` read a failed `git ls-files` as "No appsettings files to check".
+        folder = Path(tempfile.mkdtemp(prefix="not-a-repo-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        done = self.run_check(folder, dict(os.environ, GIT_CEILING_DIRECTORIES=str(folder.parent)))
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertNotIn("No appsettings files to check", done.stdout)
+
 
 # ---------------------------------------------------------------- check-dotnet
 
@@ -487,6 +512,27 @@ class TestResultsGateTests(RepoTestCase):
         code, out = self.gate("unit-arch", "out")
         self.assertEqual(code, 1)
         self.assertIn("skipped in Boilerplate.ArchitectureTests", out)
+
+    def test_ci_daily_refuses_a_folder_not_marked_as_its_clone(self):
+        # It force-checks-out and cleans <clone>: `ci-daily.sh . <results>` threw away a developer's work.
+        clone = Path(tempfile.mkdtemp(prefix="not-the-job-clone-"))
+        results = Path(tempfile.mkdtemp(prefix="ci-daily-results-"))
+        self.addCleanup(shutil.rmtree, clone, True)
+        self.addCleanup(shutil.rmtree, results, True)
+        subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
+        (clone / "work.txt").write_text("uncommitted\n", encoding="utf-8")
+        done = subprocess.run([self.sh, (HERE / "ci-daily.sh").as_posix(), clone.as_posix(), results.as_posix()],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("not marked as this job's clone", (results / "latest").read_text(encoding="utf-8"))
+        self.assertTrue((clone / "work.txt").exists())
+
+    def test_no_test_projects_found_is_no_pass(self):
+        # Run where tests/ is not (another folder, tests/ renamed): the loop ran zero times and the gate passed.
+        self.repo.write("out/unit-arch_1.trx", trx(30, project="Boilerplate.UnitTests"), add=False)
+        code, out = self.gate("unit-arch", "out")
+        self.assertEqual(code, 1, out)
+        self.assertIn("No test projects under tests/", out)
 
 
 class ApiContractConstantsTests(unittest.TestCase):

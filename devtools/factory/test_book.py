@@ -292,6 +292,66 @@ class EachCheck(BookCase):
         self.write(".claude/settings.json", json.dumps(broken))
         self.assertFails(book.n2_settings)
 
+    def test_n2_names_each_way_the_hook_can_fail_open(self):
+        # Each is a settings.json whose guard would not run, or would allow when Python is missing.
+        def hook(entry):
+            return entry["hooks"][0]
+        mutations = {
+            "the hook does not run devtools/factory/hooks/guard.py": lambda s: hook(s).update(command="echo hi"),
+            "no deny fallback when no Python works":
+                lambda s: hook(s).update(command=hook(s)["command"].replace("deny", "allow")),
+            "no timeout": lambda s: hook(s).pop("timeout"),
+            "2 PreToolUse entries, want exactly one": lambda s: s["hooks"]["PreToolUse"].append(
+                json.loads(json.dumps(s["hooks"]["PreToolUse"][0]))),
+        }
+        for message, mutate in mutations.items():
+            with self.subTest(message):
+                settings = json.loads(json.dumps(SETTINGS))
+                entry = settings["hooks"]["PreToolUse"][0]
+                mutate(entry if message != "2 PreToolUse entries, want exactly one" else settings)
+                self.write(".claude/settings.json", json.dumps(settings))
+                lines = book.n2_settings(self.ctx())
+                self.assertEqual([line.status for line in lines], [book.WRONG])
+                self.assertIn(message, lines[0].render())
+
+    def test_n2_passes_this_repository_and_the_matcher_names_only_tools_the_guard_judges(self):
+        # The matcher and the guard can drift apart: a tool the matcher sends that the guard does not know is
+        # allowed unjudged, and a tool the guard judges but the matcher leaves out never reaches it.
+        sys.path.insert(0, str(HERE / "hooks"))
+        import guard  # noqa: E402
+        repo = HERE.parents[1]
+        lines = book.n2_settings(book.Context(repo, book.load_target_config(repo), MANIFEST))
+        self.assertEqual([line.status for line in lines], [book.OK], [line.render() for line in lines])
+        judged = guard.READ_TOOLS | guard.FILE_TOOLS | guard.SHELL_TOOLS
+        for tool in MANIFEST["guard_matcher"]:
+            with self.subTest(tool):
+                self.assertTrue(tool in judged or tool.startswith("mcp__"), f"{tool}: the guard does not judge it")
+        for tool in judged:
+            with self.subTest(tool):
+                self.assertIn(tool, MANIFEST["guard_matcher"], f"{tool}: judged, but the matcher never sends it")
+
+    def test_n22_maps_drift_to_its_status(self):
+        files = {"devtools/checks/x.py": b"x = 1\n"}
+        self.write("devtools/checks/x.py", "x = 1\n")
+        (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
+        version = {"book": {"book_version": "1.7.4"}}
+
+        def statuses(extra: dict | None = None) -> list[str]:
+            ctx = self.ctx()
+            ctx.config = {**ctx.config, **version, **(extra or {})}
+            return [line.status for line in book.n22_book_files(ctx)]
+        self.assertEqual(statuses(), [book.OK])
+        self.write("devtools/checks/x.py", "x = 2\n")
+        self.assertEqual(statuses(), [book.WRONG], "a changed Book file")
+        accepted = {"book": {**version["book"], "drift_accepted": [{"file": "devtools/checks/x.py",
+                                                                    "reason": "until the fix ships"}]}}
+        self.assertEqual(statuses(accepted), [book.CONFIRM], "a change kept for now, with its reason")
+        git(self.root, "add", "-A")
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "lock")
+        (self.root / book_config.LOCK).unlink()
+        self.assertEqual(statuses(), [book.WRONG], "a lock the Book had and lost")
+        self.assertEqual(statuses({"book": {"book_version": "1.5.1"}}), [book.NA], "a Book before 1.6")
+
     def test_n3_guard_mode(self):
         self.assertPasses(book.n3_guard_mode)
         self.write("devtools/factory/hooks/guard-config.json", '{"mode": "warn"}')
@@ -306,6 +366,15 @@ class EachCheck(BookCase):
         self.assertPasses(book.n5_gitattributes)
         self.write(".gitattributes", "* text=auto\n")
         self.assertFails(book.n5_gitattributes)
+
+    def test_n5_reads_past_a_git_warning(self):
+        # The runner joins stderr to stdout: a warning there is no path whose eol is wrong.
+        class WarningRunner(FakeRunner):
+            def __call__(self, command, cwd, timeout):
+                code, out = super().__call__(command, cwd, timeout)
+                return (code, out + "\nwarning: in the working copy of 'x', LF will be replaced by CRLF") \
+                    if command[:2] == ["git", "check-attr"] else (code, out)
+        self.assertPasses(book.n5_gitattributes, runner=WarningRunner())
 
     def test_n6_instruction_files(self):
         self.assertPasses(book.n6_instruction_files)
@@ -1711,6 +1780,60 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(recorded["book_version"], "1.0.0", "a REMOVED file is left to a person, as a CONFLICT is")
         self.assertEqual(recorded["book"]["pending_merge"], [".claude/skills/s/SKILL.md", "devtools/checks/tool.py"])
         self.assertIn("REMOVED   devtools/checks/tool.py", self.upgrade().splitlines(), "still named on the next run")
+
+    def settle(self, rel: str) -> None:
+        """A person takes `rel` off [book] pending_merge, as the report tells them to once it is settled."""
+        config = self.target / "devtools/factory/factory.toml"
+        text = self.read("devtools/factory/factory.toml")
+        listed = re.search(r"^pending_merge = \[(.*)\]$", text, re.M)
+        kept = [name for name in re.findall(r'"([^"]+)"', listed.group(1)) if name != rel]
+        config.write_text(text.replace(listed.group(0), "pending_merge = [" + ", ".join(f'"{n}"' for n in kept) + "]"),
+                          encoding="utf-8", newline="\n")
+
+    def test_settled_files_leave_the_drift_check_clean(self):
+        # A REMOVED file settled by taking it off the list, and a CONFLICT merged with the project's own text:
+        # the --apply that bumps the version writes the lock, so each is drift: the apply says so, naming what
+        # to do, rather than check-book failing first in CI; done as it says, the drift check is clean.
+        (self.target / "devtools/checks/tool.py").unlink()
+        self.upgrade(apply=True)
+        self.write(self.target, ".claude/skills/s/SKILL.md", "# Acme skill, v2, with our own step\n")
+        self.settle(".claude/skills/s/SKILL.md")
+        self.settle("devtools/checks/tool.py")
+        applied = self.upgrade(apply=True)
+        self.assertIn("book_version 1.0.0 -> 1.1.0", applied)
+        self.assertIn("CONFIRM devtools/checks/tool.py: settled by hand (kept removed)", applied)
+        self.assertIn("CONFIRM .claude/skills/s/SKILL.md: settled by hand (merged with the project's own text)",
+                      applied)
+        config_path = self.target / "devtools/factory/factory.toml"
+        config_path.write_text(self.read("devtools/factory/factory.toml").replace("[book]\n", (
+            '[book]\ndeclined = ["devtools/checks/tool.py"]\n'
+            'drift_accepted = [{ file = ".claude/skills/s/SKILL.md", reason = "our own step" }]\n'), 1),
+            encoding="utf-8", newline="\n")
+        problems, _ = book_config.drift(self.target, book.load_target_config(self.target))
+        self.assertEqual([p for p in problems if "tool.py" in p or "SKILL.md" in p], [])
+
+    def test_a_list_left_for_an_older_template_settles_nothing_for_a_newer_one(self):
+        self.upgrade(apply=True)  # 1.1.0: the skill is a CONFLICT, listed for 1.1.0
+        self.settle(".claude/skills/s/SKILL.md")  # taken off the list, never merged
+        self.release("1.2.0", {".claude/skills/s/SKILL.md": "# Widget skill, v3\n"})
+        config = self.target / "devtools/factory/factory.toml"
+        config.write_text(self.read("devtools/factory/factory.toml").replace(
+            "pending_merge = []", '''pending_merge = [".claude/skills/s/SKILL.md"]'''), encoding="utf-8", newline="\n")
+        self.settle(".claude/skills/s/SKILL.md")
+        report = self.upgrade().splitlines()
+        self.assertIn("CONFLICT  .claude/skills/s/SKILL.md", report, "settled for 1.1.0 is not settled for 1.2.0")
+        self.assertNotIn("RESOLVED  .claude/skills/s/SKILL.md", report)
+
+    def test_a_new_hook_keeps_its_executable_bit_through_apply(self):
+        self.write(self.target, ".claude/skills/s/SKILL.md", "# Acme skill, v2\n")  # no conflict left
+        self.write(self.template, ".githooks/post-merge", "#!/bin/sh\necho merged\n")
+        git(self.template, "add", "--", ".githooks/post-merge")
+        git(self.template, "update-index", "--chmod=+x", "--", ".githooks/post-merge")
+        self.release("1.2.0", {}, copy=(".githooks/*",))
+        self.assertIn("NEW       .githooks/post-merge", self.upgrade(apply=True).splitlines())
+        mode = subprocess.run(["git", "ls-files", "-s", "--", ".githooks/post-merge"], cwd=self.target,
+                              capture_output=True, text=True).stdout
+        self.assertTrue(mode.startswith("100755"), f"git skips a hook without the bit off Windows: {mode!r}")
 
     def test_the_plugin_pin_note_is_worked_out_after_apply_writes_the_settings(self):
         settings = ('{"enabledPlugins": {"book@book-plugins": true}, "extraKnownMarketplaces": {"book-plugins": '
