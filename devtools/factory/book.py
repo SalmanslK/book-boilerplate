@@ -2379,10 +2379,19 @@ def add_parser(sub, prog: str = "book") -> None:
                       "takes without a decision (default: one in the system's temporary folder, named in the report)")
 
 
-def main(root: Path, config_raw: dict, args, private: dict | None = None, run: Runner = real_runner) -> tuple[str, bool]:
+def main(root: Path, config_raw: dict, args, private: dict | None = None, run: Runner = real_runner,
+         private_for: Callable[[Path], dict | None] | None = None) -> tuple[str, bool]:
+    """`private_for(target)`: another repository's private-settings presence, read as its own run reads it
+    (names and set / not set only). Without it, N18 there could not check."""
     target = Path(args.target).resolve() if args.target else root
     manifest = load_manifest()
     same = target.resolve() == root.resolve()
+
+    def theirs() -> dict | None:
+        if same:
+            return private
+        return private_for(target) if private_for else None
+
     if args.step == "upgrade":
         diffs = Path(args.diffs).resolve() if getattr(args, "diffs", "") else None
         return upgrade(target, load_target_config(target), manifest, HERE.parents[1], args.apply, run, diffs)
@@ -2395,12 +2404,13 @@ def main(root: Path, config_raw: dict, args, private: dict | None = None, run: R
         text, ok = init(target, params, manifest, HERE.parents[1], run)
         if args.no_verify:
             return text, ok
-        ctx = Context(target, load_target_config(target), manifest, run, private if same else None,
+        # After init: its factory.toml says where that repository's private settings live.
+        ctx = Context(target, load_target_config(target), manifest, run, theirs(),
                       self_tests=not args.no_self_tests)
         report, ready = verify(ctx)
         return f"{text}\n\n{report}", ok and ready
     ctx = Context(target, config_raw if same else load_target_config(target), manifest, run,
-                  private if same else None, self_tests=not args.no_self_tests)
+                  theirs(), self_tests=not args.no_self_tests)
     return verify(ctx)
 
 

@@ -20,6 +20,7 @@ import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -334,7 +335,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.4"}}
+        version = {"book": {"book_version": "1.7.5"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -2228,6 +2229,65 @@ if not is_template_source():
     # These two install from this repository as the source; only the boilerplate's own files can be.
     del TheRealTemplate.test_every_path_the_manifest_names_exists
     del TheRealTemplate.test_init_installs_each_stack_and_pack_from_the_real_template
+
+
+class AnotherRepositoryPrivateSettingsTests(unittest.TestCase):
+    """`book init --target` and `verify --target`, run from a template copy (`/book:setup` from a downloaded
+    release): N18 judges the target's own private settings, not "could not check", so a new Book is not
+    NOT READY only because the template's copy ran the check."""
+
+    def run_main(self, step: str, folder: str, **kwargs) -> object:
+        seen = []
+
+        def verify(ctx):
+            seen.append(ctx.private)
+            return "report", True
+
+        args = SimpleNamespace(step=step, target=folder, params="", no_verify=False, no_self_tests=True)
+        with unittest.mock.patch.object(book, "verify", verify), \
+                unittest.mock.patch.object(book, "load_target_config", return_value={}), \
+                unittest.mock.patch.object(book, "init", return_value=("created", True)), \
+                unittest.mock.patch.object(book, "load_params", return_value={}):
+            book.main(HERE.parents[1], {}, args, {"file": "present", "keys": {}, "of": "the template"}, **kwargs)
+        return seen[0]
+
+    def test_init_and_verify_of_another_repository_judge_its_own_private_settings(self):
+        theirs = {"file": "absent", "keys": {}}
+        asked = []
+        with tempfile.TemporaryDirectory() as folder:
+            for step in ("init", "verify"):
+                with self.subTest(step):
+                    self.assertEqual(self.run_main(step, folder, private_for=lambda t: asked.append(t) or theirs),
+                                     theirs)
+                    self.assertEqual(asked[-1], Path(folder).resolve())
+
+    def test_without_a_reader_another_repository_is_still_not_judged_by_the_template_s_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(self.run_main("verify", folder))
+
+
+class SkillsPipelineStepTests(unittest.TestCase):
+    """Book 1.7.5: the skill scripts' self-tests skipped the Drive publisher's tests in the pipeline (no
+    PowerShell in python:3.12-alpine) and plain unittest passed anyway; only local CI proved them."""
+
+    PIPELINE = HERE / "book-template/packs/bitbucket/bitbucket-pipelines.yml"
+
+    def step(self, anchor: str) -> str:
+        text = self.PIPELINE.read_text(encoding="utf-8")
+        start = text.index(f"- step: &{anchor}\n")
+        end = text.find("\n    - step: &", start + 1)
+        return text[start:end if end != -1 else len(text)]
+
+    def test_the_skill_scripts_run_where_powershell_is_and_a_skip_fails(self):
+        step = self.step("skills-self-test")
+        self.assertRegex(step, r"image: mcr\.microsoft\.com/powershell:[\d.]+-alpine-[\d.]+\n")
+        self.assertIn("python3 devtools/checks/run-self-tests.py devtools/skills\n", step)
+        self.assertNotIn("devtools/skills", self.step("guard-self-test"))
+
+    def test_the_step_runs_wherever_the_other_self_tests_run(self):
+        text = self.PIPELINE.read_text(encoding="utf-8")
+        self.assertEqual(text.count("- step: *guard-self-test\n"), text.count("- step: *skills-self-test\n"))
+        self.assertEqual(text.count("- step: *skills-self-test\n"), 2)
 
 
 if __name__ == "__main__":

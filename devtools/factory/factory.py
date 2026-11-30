@@ -1863,6 +1863,20 @@ def command_config(root: Path, config: Config | None, args: argparse.Namespace) 
     return str(value)
 
 
+def target_private(target: Path) -> dict | None:
+    """
+    Another repository's private-settings presence, for `book init --target` and `verify --target` run
+    from a template copy: found by that repository's own factory.toml, as its own `book verify` finds it,
+    and names and set / not set only. None when it has no factory.toml yet.
+    """
+    if not (target / CONFIG_RELATIVE).is_file():
+        return None
+    try:
+        return private_presence(load_config(target).raw)
+    except FactoryError:  # its private file is not valid TOML (or its factory.toml is unreadable)
+        return {"file": "invalid", "keys": {}}
+
+
 def command_book(root: Path, config: Config | None, args: argparse.Namespace) -> tuple[str, bool]:
     """Whether the Book is set up (book.py). Runs even where the private settings file is not valid TOML."""
     try:
@@ -1883,7 +1897,7 @@ def command_book(root: Path, config: Config | None, args: argparse.Namespace) ->
         raise FactoryError(f"The factory configuration is unreadable ({error}); `book verify` cannot check on an "
                            "empty config.") from None
     try:
-        return book.main(root, raw, args, private)
+        return book.main(root, raw, args, private, private_for=target_private)
     except book.BookError as error:
         raise FactoryError(str(error)) from None
 

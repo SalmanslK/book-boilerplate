@@ -475,14 +475,30 @@ definitions:
         # result where a pass was expected. About two minutes, so it can never be skipped silently.
         script:
           # The guard's table of calls it must refuse, ask about or allow, then the
-          # AI tools' and the checks' tests, some through a throwaway repository
+          # AI tools' and the checks' tests (the skill scripts' are the next step),
+          # some through a throwaway repository
           # (which needs git). unittest exits 5 when nothing ran, so an emptied
           # suite fails too.
           - apk add --no-cache git
           - python3 -m unittest discover -s devtools/factory/hooks -p "test_*.py" -v
           - python3 -m unittest discover -s devtools/factory -p "test_*.py" -v
           - python3 -m unittest discover -s devtools/checks -p "test_*.py" -v
-          - python3 -m unittest discover -s devtools/skills -p "test_*.py" -v
+
+    # The skill scripts' self-tests, apart from the step above: the Drive publisher is a PowerShell
+    # script, and its tests need PowerShell, which python:3.12-alpine lacks, so there they skipped
+    # and plain unittest still passed. This image is PowerShell 7.4 (LTS) on Alpine, with Python and
+    # git added, and run-self-tests.py fails on any skip as well as on an empty suite.
+    - step: &skills-self-test
+        name: Skill scripts' self-tests
+        runs-on:
+          - self.hosted
+          - linux
+          - boilerplate.ci
+        max-time: 10
+        image: mcr.microsoft.com/powershell:7.4-alpine-3.20
+        script:
+          - apk add --no-cache python3 git
+          - python3 devtools/checks/run-self-tests.py devtools/skills
 
     # Meant as a second layer, not the gate: this step runs from the pull request's own copy of this
     # file, so a PR can edit or drop it, and a PR whose destination has no AI tools yet judges itself.
@@ -553,6 +569,7 @@ pipelines:
       - step: *ai-files-owner
       - step: *generated-docs-check
       - step: *guard-self-test
+      - step: *skills-self-test
       - step: *build-and-test
       - step: *compose-check
       - step: *licence-check
@@ -562,6 +579,7 @@ pipelines:
       - step: *secret-scan
       - step: *generated-docs-check
       - step: *guard-self-test
+      - step: *skills-self-test
       - step: *build-and-test
       - step: *compose-check
       - step: *licence-check

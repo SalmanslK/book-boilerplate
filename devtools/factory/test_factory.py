@@ -1887,6 +1887,24 @@ class BookConfigTests(unittest.TestCase):
                 factory.command_book(root, None, None)
         self.assertIn("unreadable", str(raised.exception))
 
+    def test_another_repository_s_private_settings_are_read_as_its_own_run_reads_them(self):
+        # `book init --target` from a template copy: the target's own private settings file, names only.
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("BOOK_LOCAL_SETTINGS", None)
+            target = Path(folder)
+            self.assertIsNone(factory.target_private(target))  # no factory.toml yet: nothing says where it is
+            mine = target / "mine.toml"
+            config = target / factory.CONFIG_RELATIVE
+            config.parent.mkdir(parents=True)
+            config.write_text(f'private_settings = "{mine.as_posix()}"\n', encoding="utf-8")
+            self.assertEqual(factory.target_private(target)["file"], "absent")
+            mine.write_text('[requirements.sources]\nlive_credential = "rclone:mine"\n', encoding="utf-8")
+            presence = factory.target_private(target)
+            self.assertEqual(presence["file"], "present")
+            self.assertNotIn("rclone:mine", json.dumps(presence))
+            mine.write_text("this is = = not toml", encoding="utf-8")
+            self.assertEqual(factory.target_private(target)["file"], "invalid")
+
 
 class FsdPageNumberedTests(unittest.TestCase):
     """A numbered FSD (`2.2.7. Pagination …`): found by number or words, through a zero-width space after the
