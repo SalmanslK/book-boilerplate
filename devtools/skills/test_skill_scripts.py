@@ -172,7 +172,7 @@ class HeadingGuardGitTests(unittest.TestCase):
 
     def run_guard(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(HEADING_GUARD), *args], cwd=cwd or self.root, capture_output=True,
-                              text=True, encoding="utf-8")
+                              text=True, encoding="utf-8", env=NO_BYTECODE)
 
     def test_a_ref_it_cannot_read_is_no_pass(self):
         done = self.run_guard("--since", "origin/never-fetched")
@@ -296,9 +296,13 @@ DEFECTS = ("# Defects\n\n## Open\n\n| Id | Sev | Status | Defect |\n|---|---|---
 CLOSED = "# Closed defects\n\n## Fixed\n\n| Id | Sev | Defect |\n|---|---|---|\n| D7 | 🔵 | Old one |\n"
 
 
+# A script run here writes no __pycache__: in a test's temporary folder one raced its cleanup (Book D120).
+NO_BYTECODE = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+
+
 def id_status(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(ID_STATUS), *args], capture_output=True, text=True,
-                          encoding="utf-8", cwd=cwd)
+                          encoding="utf-8", cwd=cwd, env=NO_BYTECODE)
 
 
 class IdStatusTests(unittest.TestCase):
@@ -463,6 +467,26 @@ class NextIdTests(RepoTestCase):
             code, out = run_main(self.next_id.main, [])
         self.assertEqual(2, code, out)
         self.assertIn("could not check", out)
+
+
+class NoBytecodeTests(unittest.TestCase):
+    """Book 1.7.6: a script the tests run imported a module from the test's temporary folder, Python wrote a
+    __pycache__ there, and the folder's cleanup raced a scanner holding it (WinError 145, "not empty")."""
+
+    def test_a_script_run_by_the_tests_leaves_no_bytecode_behind(self):
+        folder = Path(tempfile.mkdtemp(prefix="skills-nobytecode-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        docs = folder / "docs"
+        (docs / "archive").mkdir(parents=True)
+        checks = folder / "devtools" / "checks"
+        checks.mkdir(parents=True)
+        shutil.copy(LEDGER_IDS, checks / "ledger_ids.py")
+        (docs / "open-questions.md").write_text(QUESTIONS, encoding="utf-8")
+        (docs / "defects.md").write_text(DEFECTS, encoding="utf-8")
+        (docs / "archive" / "defects-closed.md").write_text(CLOSED, encoding="utf-8")
+        done = id_status(str(folder))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(str(p.relative_to(folder)) for p in folder.rglob("__pycache__")), [])
 
 
 if __name__ == "__main__":

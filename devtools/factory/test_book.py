@@ -335,7 +335,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.5"}}
+        version = {"book": {"book_version": "1.7.6"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
