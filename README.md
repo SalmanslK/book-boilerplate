@@ -69,6 +69,8 @@ the documents init wrote from skeletons, plans, ledgers, `requirements/`.
 What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed).
 
+**1.7.7** (book plugin v1.0.9): the plugin ships one agent, `book:reviewer`. The `book:tester` agent is retired: the Book's self-tests already run in local CI, and it was the plugin's only part that could edit files. Plugin v1.0.7 to v1.0.9 also reword a few lines the plugin directory's check misread as reading a credential. A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
 **1.7.6** (book plugin v1.0.6): one fix (D120) and a new skill. The skill scripts' self-tests no longer fail now and then on Windows when an antivirus or indexer holds a `__pycache__` their cleanup removes. Plugin v1.0.6 adds `/book:sync-threads`, which brings the FSD's comment threads in line with the open and resolved questions, each change only after the person approves. A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
 
 **1.7.5** (book plugin v1.0.5): two fixes (D118, D119). A Book set up by `/book:setup` from a downloaded release is no longer NOT READY at its first verify: `book init --target` and `verify --target` read the target repository's own private settings (names only), so N18 judges them instead of "could not check". The bitbucket pack's pipeline runs the skill scripts' self-tests in a step of their own, on PowerShell's Alpine image, and fails on a skip, so the Drive publisher's tests run there too. A 1.7 project upgrades with `book upgrade --apply`; where its `bitbucket-pipelines.yml` is its own, move the `devtools/skills` line into the new `skills-self-test` step as the template has it.

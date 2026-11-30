@@ -10,7 +10,7 @@ If this file and `CLAUDE.md` disagree, `CLAUDE.md` wins. `docs/` and `tests/` ea
 
 ## Skills and agents
 
-The Book's skills and its two agents (`reviewer`, `tester`) come from the **book plugin**, called
+The Book's skills and its agent (`reviewer`) come from the **book plugin**, called
 `/book:<name>` in Claude Code, a pack's skills among them. The project's own skills, if it adds any, go under
 `.claude/skills/`, which Cursor also loads — do not copy them under `.cursor/`.
 

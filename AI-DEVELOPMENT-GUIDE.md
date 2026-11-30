@@ -59,7 +59,7 @@ The Book's skills and agents are the **book plugin**'s, each called `/book:<name
 | `/docs-consistency` | `/book:check-consistency` |
 | `/docs-trim` | `/book:trim` |
 | `/book-setup`, `/plan-feature`, `/book-upgrade` | `/book:setup`, `/book:plan`, `/book:upgrade` |
-| agents `book-reviewer`, `book-tester` | agents `book:reviewer`, `book:tester` |
+| agent `book-reviewer` | agent `book:reviewer` |
 | `/deploy`, `/deploy-dev-qa` (deploy pack) | `/book:deploy` |
 | `/check-guides`, `/fe-guides-check` (fe-guides pack) | `/book:check-guides` |
 | `/publish-guides`, `/fe-guides-publish` (fe-guides pack) | `/book:publish-guides` |
@@ -83,7 +83,6 @@ it changed. That is harmless: revert it with `git checkout .claude/settings.json
 | Agent | Use it to |
 |---|---|
 | `book:reviewer` | Read a branch that changes the Book against its rules; read-only, no verdict |
-| `book:tester` | Run and read the self-tests a change reaches; write a failing test first |
 
 ## Practical guidance
 

@@ -91,7 +91,8 @@ plan; the reasoning is in [`architecture.md`](architecture.md).
 
 ### Agents and owners
 
-- **The Book's agents ship in the book plugin** (`book:reviewer`, `book:tester`; project-level copies
-  in `.claude/agents/` until v1.3.0); a person's own user-level agents stay theirs.
+- **The Book's agent ships in the book plugin** (`book:reviewer`; project-level copies in
+  `.claude/agents/` until v1.3.0); a person's own user-level agents stay theirs. No tester agent ships
+  (from 1.7.7): the tooling's self-tests run in local CI, and a plugin agent that edits files is not needed.
 - **`[ai_files] owners`:** the boilerplate's owner fills the account id; `ai-files` reports `N/A` without
   a Bitbucket remote, never `OK`.
