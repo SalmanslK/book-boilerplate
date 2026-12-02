@@ -1763,6 +1763,17 @@ class SyncPlanTests(unittest.TestCase):
         self.assertIn(f"2026-11-03 · dev {self.synced[:8]} · phases 1 and 5 only", out)
         self.assertIn("Mode: delta (suggested)", out)
 
+    def test_a_line_naming_another_base_branch_is_read(self):
+        self.host()
+        self.write("docs/project.md", "# Project\n\n# Part 3\n\n**Last requirements sync:** 2026-11-03 · main "
+                                      f"`{self.synced[:8]}` · delta — notes\n")
+        self.commit("Record the sync on main")
+        git(self.root, "update-ref", "refs/remotes/origin/dev", "HEAD")
+        code, out = self.plan()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"2026-11-03 · main {self.synced[:8]} · delta", out)
+        self.assertIn("Mode: delta (suggested)", out)
+
     def test_without_origin_dev_it_stops(self):
         git(self.root, "update-ref", "-d", "refs/remotes/origin/dev")
         code, out = self.plan()
@@ -2636,7 +2647,7 @@ class RequirementsDeltaTests(unittest.TestCase):
         self.capture_v11(self.texts["V10"])  # the BA undid it before the capture
         out = self.run_reconcile(self.MONDAY)
         self.assertIn("+1 / -1 lines the deltas did not have, in: 1.1 Login", out)
-        self.assertIn("no commit names it", out)
+        self.assertIn("no commit applies it", out)
 
     def test_no_delta_no_reconcile_file(self):
         self.capture_v11(self.texts["V10"] + "3.1 Reports\n")

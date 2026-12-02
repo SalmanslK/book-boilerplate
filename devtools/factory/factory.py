@@ -885,14 +885,14 @@ def requirements_reconcile(root: Path, config: Config, args: argparse.Namespace,
         raise FactoryError(str(error)) from None
     refs = [ref for ref in (config.raw.get("base_ref", "origin/dev"), "HEAD")
             if git(root, "rev-parse", "--verify", "--quiet", ref)[0] == 0]
-    commits = {delta.stamp: git_out(root, "log", "--format=%h %s", "--fixed-strings", f"--grep={delta.stamp}",
+    commits = {delta.stamp: git_out(root, "log", "--format=%h %s", "--fixed-strings", "-i", f"--grep=applies delta {delta.stamp}",
                                     *refs).splitlines() if refs else [] for delta in owed}
     lines = [f"V{version} against the {len(owed)} delta(s) since V{previous}: "
              + ("the same as the last delta — every change was seen mid-week" if residual is None else
                 f"+{residual.added} / -{residual.removed} lines the deltas did not have, in: "
                 + "; ".join(residual.sections))]
-    lines += [f"  delta {delta.stamp}: " + (f"{len(commits[delta.stamp])} commit(s) name it" if commits[delta.stamp]
-                                            else "no commit names it — check by hand what carried it")
+    lines += [f"  delta {delta.stamp}: " + (f"{len(commits[delta.stamp])} commit(s) apply it" if commits[delta.stamp]
+                                            else "no commit applies it — still to carry, or check by hand")
               for delta in owed]
     stamp = deltas.stamp_of(now)
     target = folder / deltas.FOLDER / deltas.week_folder(now) / f"{stamp} - reconciled into V{version}.md"
@@ -2130,7 +2130,7 @@ SYNC_RECORD = "docs/project.md"
 SYNC_DOCS = ("docs", "CLAUDE.md", "README.md")
 # docs/archive/ is history (closed defects, answered questions), not a living doc the sync reads.
 SYNC_SKIP = (":(exclude)docs/archive",)
-LAST_SYNC = re.compile(r"^\*\*Last requirements sync:\*\*\s*(\d{4}-\d{2}-\d{2})\s*·\s*dev\s*`?([0-9a-f]{7,40})`?"
+LAST_SYNC = re.compile(r"^\*\*Last requirements sync:\*\*\s*(\d{4}-\d{2}-\d{2})\s*·\s*([\w./-]+)\s+`?([0-9a-f]{7,40})`?"
                        r"(?:\s*\([^)\n]*\))?\s*·\s*([^·—:,\n]*[^·—:,\s])", re.M)
 SYNC_MODES = ("delta", "full", "verify-only")
 SYNC_LISTED = 60
@@ -2219,16 +2219,16 @@ def command_sync_plan(root: Path, config: Config, args: argparse.Namespace) -> s
 
     lines += ["", f"Last sync — the `**Last requirements sync:**` line in {SYNC_RECORD} on {base_ref}:"]
     found = LAST_SYNC.search(git_out(root, "show", f"{dev}:{SYNC_RECORD}"))
-    synced = commit_of(root, found.group(2)) if found else ""
+    synced = commit_of(root, found.group(3)) if found else ""
     on_dev = bool(synced) and git(root, "merge-base", "--is-ancestor", synced, dev)[0] == 0
     if not found:
         lines.append("  none — run full")
     else:
         when = datetime.date.fromisoformat(found.group(1))
         days = (datetime.date.today() - when).days
-        lines.append(f"  {when} · dev {found.group(2)} · {found.group(3)} — {days} day(s) ago")
+        lines.append(f"  {when} · {found.group(2)} {found.group(3)} · {found.group(4)} — {days} day(s) ago")
         if not on_dev:
-            lines.append(f"  its commit {found.group(2)} is not in this clone or not on {base_ref} — run full")
+            lines.append(f"  its commit {found.group(3)} is not in this clone or not on {base_ref} — run full")
     suggested = "delta" if found and on_dev else "full"
     mode = args.mode or suggested
     lines += ["", f"Mode: {mode}" + (" (asked)" if args.mode else " (suggested)") +

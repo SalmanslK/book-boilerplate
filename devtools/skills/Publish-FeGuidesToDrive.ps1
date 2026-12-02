@@ -101,6 +101,25 @@ $previousOutputEncoding = [Console]::OutputEncoding
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $utf8NoBom = New-Object Text.UTF8Encoding($false)
 
+function ConvertTo-RcloneName {
+    # A Drive title may hold '/', which rclone reads as a folder: rclone names such a file with the full-width
+    # solidus instead (U+FF0F), in what it lists and in the paths it is given. Every title this script
+    # compares or hands to rclone is in that form, so a guide titled 'Roles / Permissions' matches its Doc.
+    param([string]$Title)
+    return $Title.Replace([string][char]0x2F, [string][char]0xFF0F)
+}
+
+function ConvertTo-StageFileName {
+    # The staged copy's local name: Windows refuses \ : * ? " < > | in a file name, so each becomes its
+    # full-width twin, which rclone's local backend turns back into the plain character on upload.
+    param([string]$Name)
+    $map = @{ [char]0x5C = [char]0xFF3C; [char]0x3A = [char]0xFF1A; [char]0x2A = [char]0xFF0A; [char]0x3F = [char]0xFF1F;
+              [char]0x22 = [char]0xFF02; [char]0x3C = [char]0xFF1C; [char]0x3E = [char]0xFF1E; [char]0x7C = [char]0xFF5C }
+    $out = New-Object Text.StringBuilder
+    foreach ($c in $Name.ToCharArray()) { if ($map.ContainsKey($c)) { [void]$out.Append($map[$c]) } else { [void]$out.Append($c) } }
+    return $out.ToString()
+}
+
 function Find-Rclone {
     $onPath = Get-Command rclone -ErrorAction SilentlyContinue
     if ($onPath) { return $onPath.Source }
@@ -184,7 +203,7 @@ function Write-StagedGuide {
     $rest = if ($h1Index + 1 -lt $resolved.Length) { @($resolved[($h1Index + 1)..($resolved.Length - 1)]) } else { @() }
     $text = ((@($resolved[0..$h1Index]) + $banner + $rest) -join "`n") + "`n"
 
-    $dest = Join-Path $StageDir ($Guide.Title + '.md')
+    $dest = Join-Path $StageDir ((ConvertTo-StageFileName -Name $Guide.Title) + '.md')
     [IO.File]::WriteAllText($dest, $text, $utf8NoBom)
     return [pscustomobject]@{ Unresolved = $unresolved; Fingerprint = $fingerprint; Path = $dest }
 }
@@ -376,7 +395,7 @@ try {
         [pscustomobject]@{
             File       = [IO.Path]::GetFileNameWithoutExtension($_.Name)
             Path       = $_.FullName
-            Title      = $h1.Substring(2).Trim()
+            Title      = ConvertTo-RcloneName -Title $h1.Substring(2).Trim()
             Commit     = $stamp[0]
             CommitDate = [DateTimeOffset]::Parse($stamp[1])
         }

@@ -38,7 +38,9 @@ def configured_base(root: Path) -> str:
 
 
 DEV = configured_base(ROOT)
-MERGED = re.compile(r"^Merged in (?P<branch>\S+) \(pull request #(?P<pr>\d+)\)")
+# A pull request's merge commit as Bitbucket and as GitHub write it. A squash or rebase leaves none.
+MERGED = (re.compile(r"^Merged in (?P<branch>\S+) \(pull request #(?P<pr>\d+)\)"),
+          re.compile(r"^Merge pull request #(?P<pr>\d+) from [^/\s]+/(?P<branch>\S+)"))
 def _jira_key() -> str:
     try:
         return str((book_config.load(ROOT).get("jira") or {}).get("project") or "")
@@ -95,7 +97,7 @@ def main() -> int:
     count = 0
     for line in git("log", "--first-parent", "--merges", "--format=%H\t%ad\t%s", "--date=short", span).splitlines():
         sha, date, subject = line.split("\t", 2)
-        m = MERGED.match(subject)
+        m = next(filter(None, (pattern.match(subject) for pattern in MERGED)), None)
         if not m:
             continue
         count += 1

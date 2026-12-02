@@ -277,6 +277,17 @@ class DrivePublisherTests(unittest.TestCase):
         done = self.powershell("ConvertTo-BrowseUrl -Origin 'C:/repos/project'")
         self.assertNotEqual(done.returncode, 0, "a local path is no web address: the publish stops")
 
+    def test_a_title_with_a_slash_is_named_as_rclone_names_it(self):
+        # A '/' in a guide's title made rclone read a folder; it lists such a Doc with U+FF0F instead.
+        # Compared as code points: the console's code page would print U+FF0F back as '/'.
+        def named(call: str) -> str:
+            done = self.powershell(f"(({call}).ToCharArray() | ForEach-Object {{ [int]$_ }}) -join ' '")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return "".join(chr(int(n)) for n in done.stdout.split())
+        self.assertEqual(named("ConvertTo-RcloneName -Title 'Roles / Permissions'"), "Roles ／ Permissions")
+        self.assertEqual(named("ConvertTo-StageFileName -Name 'Q&A: why? <a|b>'"),
+                         "Q&A： why？ ＜a｜b＞")
+
     def test_the_fingerprint_follows_the_text(self):
         done = self.powershell("(Get-TextFingerprint -Text 'a') + ' ' + (Get-TextFingerprint -Text 'a') + ' ' + "
                                "(Get-TextFingerprint -Text 'b')")

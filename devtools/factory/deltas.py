@@ -262,7 +262,7 @@ def render_reconcile(stamp: str, source: str, previous: int, version: int, delta
         rel = f"{delta.path.parent.name}/{delta.path.name}"
         lines.append(f"- `{rel}`")
         lines += [f"  - {commit}" for commit in commits.get(delta.stamp, [])] or \
-                 ["  - no commit on the base branch names this delta's stamp — check by hand what carried it"]
+                 ["  - no commit on the base branch applies this delta — still to carry, or check by hand"]
     lines.append("")
     if residual is not None:
         lines += [f"## In V{version} but not in the last delta — missed mid-week, or undone by the BA", "",

@@ -2401,7 +2401,9 @@ class TaskEvidenceTests(RepoTestCase):
             repo.write(f"src/{pr}.txt", pr)
             repo.commit(f"Change for {branch}")
             repo.git("checkout", "-q", "main")
-            repo.git("merge", "-q", "--no-ff", "-m", f"Merged in {branch} (pull request #{pr})", branch)
+            subject = (f"Merged in {branch} (pull request #{pr})" if pr == "1"
+                       else f"Merge pull request #{pr} from someone/{branch}")
+            repo.git("merge", "-q", "--no-ff", "-m", subject, branch)
         repo.write("docs/plans/widgets.md", PLAN.format(rows="\n".join([
             "| 1 | Build it | 3.1 | BE | Built | — | #12 | 2026-09-01 |",
             "| 2 | Wire it | 3.2 | FE | Built | — | #1 | 2026-09-01 |"])))

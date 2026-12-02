@@ -831,6 +831,10 @@ class Repo:
     def exists(self, rel: str) -> bool:
         return os.path.exists(os.path.join(self.root, rel))
 
+    def tracked(self, rel: str) -> bool:
+        """Whether git tracks `rel` (committed or staged): a file it does not is no snapshot."""
+        return self._git("ls-files", "--error-unmatch", "--", rel) is not None
+
     def is_folder(self, rel: str) -> bool:
         return os.path.isdir(os.path.join(self.root, rel))
 
@@ -1134,6 +1138,20 @@ def whole_target(target: str, cwd: str, root: str, pathspec: bool = False) -> st
     return (pattern if rel == "." else f"{rel}/{pattern}") if pattern else rel
 
 
+def taken_whole(rel: str, repo: Repo, r: "Rules") -> bool:
+    """
+    A single file under a read-only folder that a move or delete may take whole: a maintained file
+    (/book:check-sources moves a tracker's current copy into its `backup/` before the new one lands, and
+    check-protected-paths still fails a maintained file left deleted), or a file git does not track — a stray,
+    never a snapshot. A folder, a glob or a committed snapshot is never taken.
+    """
+    if rel in ("", ".") or any(char in rel for char in "*?[") or repo.is_folder(rel):
+        return False
+    if matches(rel, r.read_only_maintained):
+        return True
+    return repo.exists(rel) and not repo.tracked(rel)
+
+
 def path_findings(rel: str, repo: Repo, whole_folder: bool = False) -> list[Finding]:
     """
     The repository's own rules for one path. `whole_folder`: the command removes, moves or restores the
@@ -1150,7 +1168,9 @@ def path_findings(rel: str, repo: Repo, whole_folder: bool = False) -> list[Find
     if not whole_folder and any(char in rel for char in "*?["):
         return glob_findings(rel, repo)
 
-    if (matches(rel, r.read_only) and not matches(rel, r.read_only_maintained) and repo.exists(rel)) or under(r.read_only):
+    if not (whole_folder and taken_whole(rel, repo, r)) and (
+            (matches(rel, r.read_only) and not matches(rel, r.read_only_maintained) and repo.exists(rel))
+            or under(r.read_only)):
         return [Finding("read-only", DENY, f"{rel} {r.read_only_reason}", rel)]
     if matches(rel, r.never_by_hand) or under(r.never_by_hand):
         return [Finding("never-by-hand", DENY, f"{rel} {r.never_by_hand_reason}", rel)]

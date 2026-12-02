@@ -94,6 +94,8 @@ EXISTING = {
     "tests/CLAUDE.md",
 }
 ON_DEV = {"src/App.Persistence/Migrations/20260901104555_InitialCreate.cs"}
+# On disk but not in git: a stray under requirements/, which is no snapshot.
+UNTRACKED = {"requirements/stray-notes.md"}
 
 FSD = "requirements/fsd/Product - Functional Specifications - V16.pdf"
 MIGRATIONS = "src/App.Persistence/Migrations/"
@@ -114,7 +116,10 @@ class FakeRepo(guard.Repo):
         return not isinstance(cwd, getattr(guard, "UnknownCwd", ()))
 
     def exists(self, rel: str) -> bool:
-        return rel in EXISTING
+        return rel in EXISTING or rel in UNTRACKED
+
+    def tracked(self, rel: str) -> bool:
+        return rel in EXISTING or rel in ON_DEV
 
     def on_base(self, rel: str) -> bool:
         return rel in ON_DEV
@@ -687,6 +692,24 @@ class WholeFolderTests(unittest.TestCase):
                 ("rm -rf .githooks", "Bash", ("guard-integrity", guard.ASK))):
             with self.subTest(command):
                 self.assertIn(expected, rules(shell_call(command, tool)))
+
+    def test_a_maintained_file_or_an_untracked_stray_may_be_moved_whole(self):
+        tracker = "requirements/qa-artifacts/App_Detailed_Test_Cases.xlsx"
+        backup = "requirements/qa-artifacts/backup/App_Detailed_Test_Cases - 2026-12-05.xlsx"
+        for command, tool in ((f'mv "{tracker}" "{backup}"', "Bash"), (f'git mv "{tracker}" "{backup}"', "Bash"),
+                              (f'Move-Item "{tracker}" "{backup}"', "PowerShell"),
+                              ("mv requirements/stray-notes.md docs/stray-notes.md", "Bash"),
+                              ("Move-Item requirements/stray-notes.md docs/", "PowerShell"),
+                              ("rm requirements/stray-notes.md", "Bash")):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command, tool)), set())
+
+    def test_a_committed_snapshot_a_folder_or_a_glob_is_never_moved_whole(self):
+        for command in (f'mv "{FSD}" docs/', f'git mv "{FSD}" docs/', f'rm "{FSD}"',
+                        'mv "requirements/qa-artifacts/QA notes.md" docs/', "mv requirements/qa-artifacts /tmp/x",
+                        "rm requirements/*.md", "rm -rf requirements/qa-artifacts/backup"):
+            with self.subTest(command):
+                self.assertIn(("read-only", guard.DENY), rules(shell_call(command)))
 
     def test_writing_into_a_folder_or_removing_an_unprotected_one_is_allowed(self):
         for command, tool in (("cp /tmp/notes.md docs/", "Bash"), ("rm -rf bin obj", "Bash"),
