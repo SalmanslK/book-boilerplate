@@ -57,7 +57,7 @@ checkout this is run from is never switched, staged or changed.
 
 .PARAMETER WorktreeRoot
 The folder the person's own instructions put worktrees in. Required with
--Worktree; the worktree goes in <WorktreeRoot>\<repository name>\fe-guides-dev-<time>.
+-Worktree; the worktree goes in <WorktreeRoot>\<repository name>\fe-guides-<base branch>-<time>.
 
 .PARAMETER Verify
 After the publish, read Drive back: every guide must have one Doc whose banner
