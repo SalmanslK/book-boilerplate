@@ -335,7 +335,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.7"}}
+        version = {"book": {"book_version": "1.7.8"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -985,6 +985,20 @@ class Init(unittest.TestCase):
                 self.assertIn('owners = [{ name = "A Person", account_id = ', str(raised.exception))
         params.write_text(f'[book]\n{answers}owners = [{{ name = "A", account_id = "acc-1" }}]\n', encoding="utf-8")
         self.assertEqual(book.load_params(params)["owners"], [{"name": "A", "account_id": "acc-1"}])
+
+    def test_lists_and_booleans_are_typed(self):
+        # A string protected_branches was joined character by character; the string "false" made CI live.
+        params = self.base / "book.toml"
+        for key, wrong, message in (("protected_branches", "dev, main", "protected_branches is a list"),
+                                    ("packs", "deploy", "packs is a list"),
+                                    ("ci_live", "false", "ci_live is true or false")):
+            with self.subTest(key):
+                values = dict(PARAMS, **{key: wrong})
+                params.write_text("[book]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in values.items()),
+                                  encoding="utf-8")
+                with self.assertRaises(book.BookError) as raised:
+                    book.load_params(params)
+                self.assertIn(message, str(raised.exception))
 
     def test_the_title_is_an_answer_and_dotted_names_are_allowed(self):
         params = self.base / "book.toml"

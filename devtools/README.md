@@ -97,6 +97,7 @@ request. `book pr open` refuses a commit without its PASS.
 | `protection --check` | The live branch restrictions against `[protection]` |
 | `jira <key>` | One issue, read only |
 | `fsd-threads`, `requirements status` | The live specification's comment threads; each source's snapshots |
+| `requirements delta`, `requirements reconcile` | A live source's moves between weekly captures, kept in its `deltas/` folder; the capture day's new version against them |
 | `sync-plan` | Brings a plan's Tasks up to date with what has merged |
 | `settings --check` | The private settings, by key name: set or not set |
 
@@ -148,7 +149,7 @@ session never reads it (the guard refuses); the tooling reads only these keys:
 
 | Key | Read by | What |
 |---|---|---|
-| `[requirements.sources] live_credential` | `book fsd-threads` | How it reaches Google Drive: `"rclone:<remote>"`, or a command that prints an access token |
+| `[requirements.sources] live_credential` | `book fsd-threads`, `book requirements delta` | How it reaches Google Drive: `"rclone:<remote>"`, or a command that prints an access token |
 | `[book] foreign_names` | `book verify` (N20) | Optional: other projects' names, and the words of their domain, that must never appear in this repository, the template included. Private, since the list names them |
 
 `book settings --check` answers by name only — each key `set` or `not set` — and never prints a value.

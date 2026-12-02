@@ -18,7 +18,8 @@ Two of CLAUDE.md's "never" rules are about files, not commands:
 And one rule about how often a file may be added: **at most one capture per requirements source per
 week**, Monday to Sunday (requirements/read-me.txt, Cadence; /book:check-sources, Phase 4). A capture is
 a snapshot file the branch adds or replaces in a folder the index lists under HAS A LIVE LINK — not a
-read-me.txt, a backup/ copy, a dotfile or a saved comment-threads record — dated by the branch commit
+read-me.txt, a backup/ copy, a dotfile, a saved comment-threads record or a deltas/ record (the
+moves recorded between captures, which only ever adds files) — dated by the branch commit
 that first wrote it. Captures on one day are one capture. A second day in the same ISO week, or any day
 in a week the destination's history already holds a capture of that source, fails. The index is read
 from the destination, as the rules are, by devtools/factory/snapshots.py — the reading `factory

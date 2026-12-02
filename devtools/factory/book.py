@@ -1163,6 +1163,14 @@ def load_params(path: Path) -> dict:
         raise BookError(f"The parameter file has no answer for: {', '.join(missing)}. Ask the person; "
                         "an empty string means \"not yet\", and leaves a slot to fill.")
     params.setdefault("packs", [])
+    # Types first: a string where a list belongs is split into characters, and the string "false" is true.
+    if not isinstance(params["packs"], list) or not all(isinstance(p, str) for p in params["packs"]):
+        raise BookError('packs is a list: packs = ["deploy", "fe-guides"], or [] for none.')
+    if not isinstance(params["protected_branches"], list) or not all(
+            isinstance(b, str) and b for b in params["protected_branches"]):
+        raise BookError('protected_branches is a list of branch names: protected_branches = ["dev", "qa", "main"].')
+    if not isinstance(params["ci_live"], bool):
+        raise BookError("ci_live is true or false, unquoted.")
     owners = params["owners"]
     if not isinstance(owners, list) or not all(
             isinstance(o, dict) and set(o) == {"name", "account_id"} and all(isinstance(v, str) for v in o.values())

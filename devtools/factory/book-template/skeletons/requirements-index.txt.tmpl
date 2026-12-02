@@ -9,8 +9,17 @@ here is never edited. A new capture is a new file.
 
 Format per entry: local path -> what it is -> versioning.
 
-Cadence: at most ONE capture per source per week. A V<n> file is never overwritten, a tracker's
+Cadence: at most ONE capture per source per week, taken on the capture day ([requirements.sources]
+capture_day, Friday unless the project sets another). A V<n> file is never overwritten, a tracker's
 superseded copy moves into backup/ first, and old captures stay where they are.
+
+Deltas: a V<n> source (fsd/, permissions-matrix/, product-questions-and-answers/) that moves between
+captures - its text or its comment threads - gets a delta instead of a new version:
+  <folder>/deltas/<YYYY>-W<ww>/<YYYY-MM-DD HHMM> - delta.md   what moved, and when (UTC)
+  <folder>/deltas/<YYYY>-W<ww>/<YYYY-MM-DD HHMM> - text.txt   the Doc's text then, when the text moved
+written by `book requirements delta --save`, only when something moved. After the capture day's new V<n>,
+`book requirements reconcile --save` writes "<stamp> - reconciled into V<n>.md" beside them: the new
+version against the week's deltas. Every delta file is written once and never edited, like a V<n>.
 
 === LINKS - every live requirements source, in one place ===
 

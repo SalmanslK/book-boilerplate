@@ -3,7 +3,7 @@ book deploy — the mechanical half of /book:deploy: every probe, gate, count an
 skill used to spell out as shell, run the same way every time and tested. The skill keeps the
 decisions: what to ask, when to stop, keep or revert.
 
-    book deploy check   --env DEV|QA [--branch dev] --pre-tests run|skip --post-tests run|skip [--fix]
+    book deploy check   --env DEV|QA [--branch <base branch>] --pre-tests run|skip --post-tests run|skip [--fix]
     book deploy gate    [--build-only]
     book deploy changes
     book deploy up
@@ -440,7 +440,7 @@ def settings_script(t: Target) -> str:
 
 
 def command_check(root: Path, config_raw: dict, args) -> tuple[str, bool]:
-    t = target(config_raw, args.env, args.branch)
+    t = target(config_raw, args.env, args.branch or base_branch(config_raw))
     if t.env == "QA" and args.pre_tests == "skip":
         raise DeployError(REFUSED_QA_SKIP)
     findings: list[tuple[str, str]] = []
@@ -1120,6 +1120,16 @@ def status_script(t: Target) -> str:
         'echo "== end"']) + "\n"
 
 
+def base_ref(config_raw: dict) -> str:
+    """The project's base branch as a remote ref (`base_ref`, CLAUDE.md, Git): what DEV and QA track."""
+    return str(config_raw.get("base_ref") or "origin/dev")
+
+
+def base_branch(config_raw: dict) -> str:
+    ref = base_ref(config_raw)
+    return ref.split("/", 1)[1] if ref.startswith("origin/") else ref
+
+
 def behind(root: Path, sha: str, base: str = "origin/dev") -> str:
     if not SHA.match(sha or "") or git(root, "cat-file", "-e", f"{sha}^{{commit}}").code != 0:
         return f"unknown — this clone does not have {sha[:12] or 'that commit'}; fetch, or a person looks"
@@ -1139,7 +1149,7 @@ def container_time(text: str) -> datetime.datetime | None:
 
 
 def status_one(root: Path, config_raw: dict, env: str, records: list[dict]) -> tuple[list[str], bool]:
-    t = target(config_raw, env, "dev")
+    t = target(config_raw, env, base_branch(config_raw))
     last = last_record(records, t.env)
     done = ssh(t, status_script(t), timeout=30)
     found = sections(done.out)
@@ -1152,7 +1162,7 @@ def status_one(root: Path, config_raw: dict, env: str, records: list[dict]) -> t
                       f"  Commit:       {last.get('commit', '')[:12]} (branch {last.get('branch') or '?'})",
                       f"  Deployed:     {last.get('when', '?')} (recorded by `book deploy report`)",
                       f"  Verdict:      {last.get('verdict', '?')}",
-                      f"  Behind:       {behind(root, last.get('commit', ''))}"]
+                      f"  Behind:       {behind(root, last.get('commit', ''), base_ref(config_raw))}"]
         else:
             lines.append(f"  The ledger ({shown(ledger_path(config_raw))}) holds no record for {t.env} either.")
         return lines, False
@@ -1163,7 +1173,7 @@ def status_one(root: Path, config_raw: dict, env: str, records: list[dict]) -> t
              f"  Commit:       {head[:12]} ({'detached HEAD' if branch == 'HEAD' else 'branch ' + branch})",
              f"  Deployed:     " + (f"{created} (API container created; {running})" if running else
                                     "no API container — nothing is running"),
-             f"  Behind:       {behind(root, head)}"]
+             f"  Behind:       {behind(root, head, base_ref(config_raw))}"]
     if last:
         lines.append(f"  Ledger:       last record {last.get('when', '?')}, {last.get('commit', '')[:12]}, "
                      f"{last.get('verdict', '?')}")
@@ -1190,9 +1200,9 @@ def command_status(root: Path, config_raw: dict, args) -> tuple[str, bool]:
     value = (getattr(args, "target", "") or "all").strip()
     envs = list(ENVIRONMENTS) if value.lower() == "all" else [environment(value)]
     for env in envs:
-        target(config_raw, env, "dev")  # every refusal before anything runs
-    fetch = git(root, "fetch", "--quiet", "origin", "dev")
-    lines = [] if fetch.code == 0 else ["WARN  git fetch failed — counts are against origin/dev as last fetched"]
+        target(config_raw, env, base_branch(config_raw))  # every refusal before anything runs
+    fetch = git(root, "fetch", "--quiet", "origin", base_branch(config_raw))
+    lines = [] if fetch.code == 0 else [f"WARN  git fetch failed — counts are against {base_ref(config_raw)} as last fetched"]
     records = ledger_records(config_raw)
     ok = True
     for env in envs:
@@ -1212,7 +1222,8 @@ def add_parser(sub) -> None:
                                  "report — and status, read-only")
     deploy.add_argument("step", choices=list(COMMANDS))
     deploy.add_argument("--env", default="DEV", help="check: DEV or QA — nothing else is accepted")
-    deploy.add_argument("--branch", default="dev", help="check: the branch the server checks out")
+    deploy.add_argument("--branch", default="", help="check: the branch the server checks out; default: the base "
+                                                     "branch (base_ref)")
     deploy.add_argument("--pre-tests", choices=["run", "skip"], default="run", help="check: skip is DEV only")
     deploy.add_argument("--post-tests", choices=["run", "skip"], default="run", help="check")
     deploy.add_argument("--fix", action="store_true", help="check: apply the ownership fixes it found")

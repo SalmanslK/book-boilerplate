@@ -1767,7 +1767,7 @@ class SyncPlanTests(unittest.TestCase):
         git(self.root, "update-ref", "-d", "refs/remotes/origin/dev")
         code, out = self.plan()
         self.assertEqual(code, 1)
-        self.assertIn("origin/dev does not resolve", out)
+        self.assertIn("origin/dev (base_ref) does not resolve", out)
 
 
 class FsdThreadsTests(unittest.TestCase):
@@ -2503,6 +2503,163 @@ class ShippedTextTests(unittest.TestCase):
         self.assertEqual([int(line.split(":")[1]) for line in self.cited("x.py", source)], [1, 3])
         self.assertEqual(len(self.cited("x.toml", 'a = "D4"  # names it (D39)\n')), 1)
         self.assertEqual(self.cited("x.md", "See `D7` and Book D39.\n"), [])
+
+
+class RequirementsDeltaTests(unittest.TestCase):
+    """`book requirements delta|reconcile` (deltas.py): the moves of a live Doc between weekly captures."""
+
+    WEDNESDAY = __import__("datetime").datetime(2027, 1, 6, 14, 30, tzinfo=__import__("datetime").timezone.utc)
+    THURSDAY = __import__("datetime").datetime(2027, 1, 7, 9, 15, tzinfo=__import__("datetime").timezone.utc)
+    MONDAY = __import__("datetime").datetime(2027, 1, 11, 10, 0, tzinfo=__import__("datetime").timezone.utc)
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name).resolve()
+        self.fsd = self.root / "requirements" / "fsd"
+        self.fsd.mkdir(parents=True)
+        (self.fsd / "read-me.txt").write_text(
+            "Last checked: 2027-01-05 - captured V10 (modifiedTime 2027-01-05T09:00:00Z); threads read through "
+            "\"modified after 2027-01-05T09:00:00Z\".\n", encoding="utf-8")
+        # The PDFs' text, as pdftotext would give it: the tests need no pdftotext.
+        self.texts = {"V10": "1.1 Login\nA user logs in with email.\n2.1 Invoices\nAn invoice has a number.\n"}
+        (self.fsd / "App - V10.pdf").write_text("V10", encoding="utf-8")
+        self.config = factory.Config({"base_ref": "origin/dev", "requirements": {"sources": {
+            "fsd_dir": "requirements/fsd", "live_check_record": "requirements/fsd/read-me.txt"}}})
+        patcher = mock.patch.object(factory.deltas, "pdf_text", side_effect=lambda pdf: factory.deltas.normalise(
+            self.texts[Path(pdf).read_text(encoding="utf-8")]))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def live(self, key: str, text: str) -> str:
+        self.texts[key] = text
+        path = self.root / f"{key}.pdf"
+        path.write_text(key, encoding="utf-8")
+        return str(path)
+
+    def threads(self, *items: tuple[str, str, str]) -> str:
+        """A connector JSON with one thread per (id, modifiedTime, status)."""
+        data = {"commentThreads": [{"commentId": i, "status": s, "replies": [],
+                                    "headPost": {"authorName": "BA", "content": f"About {i}", "modifiedTime": t}}
+                                   for i, t, s in items]}
+        path = self.root / f"threads-{len(items)}.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return str(path)
+
+    def run_delta(self, now, *argv: str) -> str:
+        args = factory.parser().parse_args(["requirements", "delta", *argv])
+        return factory.requirements_delta(self.root, self.config, args, now)
+
+    def run_reconcile(self, now, *argv: str) -> str:
+        args = factory.parser().parse_args(["requirements", "reconcile", *argv])
+        return factory.requirements_reconcile(self.root, self.config, args, now)
+
+    def week(self, name: str = "2027-W01") -> list[str]:
+        folder = self.fsd / "deltas" / name
+        return sorted(p.name for p in folder.iterdir()) if folder.is_dir() else []
+
+    def test_no_move_writes_nothing(self):
+        out = self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", self.texts["V10"]), "--threads-json",
+                             self.threads(("AAA", "2027-01-04T10:00:00Z", "OPEN")), "--save")
+        self.assertIn("no delta written", out)
+        self.assertFalse((self.fsd / "deltas").exists())
+
+    def test_a_text_move_is_a_delta_in_its_week_against_the_capture(self):
+        changed = self.texts["V10"].replace("with email", "with email or phone")
+        out = self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", changed), "--no-threads", "--save")
+        self.assertEqual(self.week(), ["2027-01-06 1430 - delta.md", "2027-01-06 1430 - text.txt"])
+        record = (self.fsd / "deltas" / "2027-W01" / "2027-01-06 1430 - delta.md").read_text(encoding="utf-8")
+        self.assertIn("- **Compared with:** V10", record)
+        self.assertIn("- 1.1 Login", record)
+        self.assertIn("+A user logs in with email or phone.", record)
+        self.assertIn("NOT checked: the comment threads", out)
+        self.assertIn("captured at the next weekly sweep", out)
+
+    def test_the_next_delta_holds_only_what_is_new_since_the_last(self):
+        first = self.texts["V10"].replace("with email", "with email or phone")
+        self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", first), "--no-threads", "--save")
+        second = first.replace("has a number", "has a number and a due date")
+        self.run_delta(self.THURSDAY, "--pdf", self.live("live2", second), "--no-threads", "--save")
+        record = (self.fsd / "deltas" / "2027-W01" / "2027-01-07 0915 - delta.md").read_text(encoding="utf-8")
+        self.assertIn("the delta of 2027-01-06 1430", record)
+        self.assertIn("- 2.1 Invoices", record)
+        self.assertNotIn("1.1 Login", record)
+
+    def test_only_threads_new_since_the_last_read_and_no_text_file(self):
+        out = self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", self.texts["V10"]), "--threads-json",
+                             self.threads(("OLD", "2027-01-04T10:00:00Z", "OPEN"),
+                                          ("NEW", "2027-01-06T08:00:00Z", "RESOLVED")), "--save")
+        self.assertIn("1 new or replied to since 2027-01-05T09:00:00Z: NEW", out)
+        self.assertEqual(self.week(), ["2027-01-06 1430 - delta.md"])
+        record = (self.fsd / "deltas" / "2027-W01" / "2027-01-06 1430 - delta.md").read_text(encoding="utf-8")
+        self.assertIn("### Resolved · 2027-01-06T08:00:00Z · `NEW`", record)
+        self.assertNotIn("`OLD`", record)
+        self.assertIn("- **Threads read through:** 2027-01-06T08:00:00Z", record)
+        # The next run reads through the delta: the same threads are no move.
+        again = self.run_delta(self.THURSDAY, "--threads-json", self.threads(
+            ("OLD", "2027-01-04T10:00:00Z", "OPEN"), ("NEW", "2027-01-06T08:00:00Z", "RESOLVED")), "--save")
+        self.assertIn("no delta written", again)
+
+    def test_without_save_nothing_is_written(self):
+        out = self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", "1.1 Login\nGone.\n"), "--no-threads")
+        self.assertIn("Not written. --save writes requirements/fsd/deltas/2027-W01/2027-01-06 1430 - delta.md", out)
+        self.assertFalse((self.fsd / "deltas").exists())
+
+    def test_unread_threads_are_never_silently_skipped(self):
+        with self.assertRaises(factory.FactoryError):
+            self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", self.texts["V10"]))
+
+    def test_deltas_are_not_captures(self):
+        self.assertFalse(snapshots.is_snapshot("requirements/fsd/deltas/2027-W01/2027-01-06 1430 - delta.md",
+                                               "requirements/fsd"))
+        self.assertFalse(snapshots.is_snapshot("requirements/fsd/deltas/2027-W01/2027-01-06 1430 - text.txt",
+                                               "requirements/fsd"))
+
+    def capture_v11(self, text: str) -> None:
+        self.texts["V11"] = text
+        (self.fsd / "App - V11.pdf").write_text("V11", encoding="utf-8")
+
+    def test_reconcile_the_same_text_confirms_every_delta(self):
+        changed = self.texts["V10"].replace("with email", "with email or phone")
+        self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", changed), "--no-threads", "--save")
+        self.capture_v11(changed)
+        out = self.run_reconcile(self.MONDAY, "--save")
+        self.assertIn("the same as the last delta", out)
+        self.assertEqual(self.week("2027-W02"), ["2027-01-11 1000 - reconciled into V11.md"])
+        self.assertIn("already reconciled", self.run_reconcile(self.MONDAY, "--save"))
+
+    def test_reconcile_shows_what_the_deltas_missed_or_the_ba_undid(self):
+        changed = self.texts["V10"].replace("with email", "with email or phone")
+        self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", changed), "--no-threads", "--save")
+        self.capture_v11(self.texts["V10"])  # the BA undid it before the capture
+        out = self.run_reconcile(self.MONDAY)
+        self.assertIn("+1 / -1 lines the deltas did not have, in: 1.1 Login", out)
+        self.assertIn("no commit names it", out)
+
+    def test_no_delta_no_reconcile_file(self):
+        self.capture_v11(self.texts["V10"] + "3.1 Reports\n")
+        self.assertIn("nothing to reconcile, no file written", self.run_reconcile(self.MONDAY, "--save"))
+        self.assertFalse((self.fsd / "deltas").exists())
+
+    def test_status_names_the_deltas_and_a_reconcile_owed(self):
+        changed = self.texts["V10"].replace("with email", "with email or phone")
+        self.run_delta(self.WEDNESDAY, "--pdf", self.live("live1", changed), "--no-threads", "--save")
+        self.assertEqual(factory.delta_facts(self.fsd), ["1 delta(s) since V10, the latest 2027-01-06 1430"])
+        self.capture_v11(changed)
+        self.assertEqual(factory.delta_facts(self.fsd),
+                         ["reconcile owed: 1 delta(s) against V10 (`book requirements reconcile`)"])
+
+    def test_the_capture_waits_for_the_capture_day(self):
+        day = factory.capture_day(self.config)
+        self.assertEqual(day, 4)  # Friday, by default
+        early = factory.capture_due(self.root, [], "requirements/fsd", self.WEDNESDAY.date(), day)
+        self.assertIn("not before Friday 2027-01-08 — a move before then is a delta", early)
+        due = factory.capture_due(self.root, [], "requirements/fsd", self.WEDNESDAY.date().replace(day=8), day)
+        self.assertIn("due from Friday 2027-01-08", due)
+        with self.assertRaises(factory.FactoryError):
+            factory.capture_day(factory.Config({"requirements": {"sources": {"capture_day": "someday"}}}))
 
 
 if __name__ == "__main__":

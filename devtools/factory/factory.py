@@ -14,6 +14,8 @@ use, each holding its own credential. It is not a command of its own from Book v
     book fsd-threads [--save]                   the live FSD against the last check
     book fsd-page <heading> [--print]           which pages of the highest FSD revision hold a section
     book requirements status                    offline: every requirements source, its snapshot, the weekly rule
+    book requirements delta [--pdf F] [--save]  a move between weekly captures, recorded in the source's deltas/
+    book requirements reconcile [--save]        after the weekly capture: the new V<n> against the week's deltas
     book sync-plan [--mode delta|full|verify-only]   read-only: /book:sync-sources's baseline, mode, delta set
     book impact [paths...]                      what the change reaches: modules, tests, guides, requirement ids
     book deploy check|gate|changes|up|smoke|revert|report   /book:deploy's steps, DEV and QA only
@@ -61,6 +63,7 @@ except ImportError:
 import drive  # noqa: E402 — beside this file; standard library only
 import jira  # noqa: E402 — beside this file; standard library only
 import snapshots  # noqa: E402 — beside this file; standard library only
+import deltas  # noqa: E402 — beside this file; standard library only
 
 CONFIG_RELATIVE = "devtools/factory/factory.toml"
 GIT_SECONDS = 120
@@ -591,14 +594,54 @@ def capture_refs(root: Path, config: Config) -> list[str]:
     return refs + [line.strip() for line in unmerged.splitlines() if line.strip() and "->" not in line]
 
 
-def capture_due(root: Path, refs: list[str], rel: str, today: datetime.date) -> str:
-    """The weekly rule, for one folder: whether this week's capture is still to take."""
+CAPTURE_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def capture_day(config: Config) -> int:
+    """`[requirements.sources] capture_day`: the weekday of the weekly capture, Monday 0 (default Friday)."""
+    sources = config.raw.get("requirements", {}).get("sources") or {}
+    name = str(sources.get("capture_day", "friday")).strip().lower()
+    if name not in CAPTURE_DAYS:
+        raise FactoryError(f"[requirements.sources] capture_day is {name!r}: one of {', '.join(CAPTURE_DAYS)}.")
+    return CAPTURE_DAYS.index(name)
+
+
+def capture_due(root: Path, refs: list[str], rel: str, today: datetime.date, day: int = 4) -> str:
+    """
+    The weekly rule, for one folder: whether this week's capture is still to take, and from which day. Before
+    the capture day a move is recorded as a delta (deltas.py), so the week keeps one capture, taken late.
+    """
     last = snapshots.parse_day(last_commit_day(root, refs, rel)) if refs else None
     if last and snapshots.week_of(last) == snapshots.week_of(today):
         following = snapshots.monday(today) + datetime.timedelta(days=7)
         return f"capture: taken this week ({last}), the next from {following}"
-    return (f"capture: open this week (last {last or 'none in git'}), at the weekly sweep if the live check "
-            "finds a move")
+    due = snapshots.monday(today) + datetime.timedelta(days=day)
+    named = f"{CAPTURE_DAYS[day].capitalize()} {due}"
+    if today < due:
+        return (f"capture: open this week (last {last or 'none in git'}), not before {named} — a move before then "
+                "is a delta (`book requirements delta`)")
+    return (f"capture: open this week (last {last or 'none in git'}), due from {named}, at the weekly sweep if the "
+            "live check finds a move")
+
+
+def delta_facts(folder: Path) -> list[str]:
+    """The deltas a source folder holds since its newest capture, and a reconcile the last capture still owes."""
+    if not (folder / deltas.FOLDER).is_dir():
+        return []
+    found = deltas.revisions(folder)
+    if not found:
+        return []
+    version = found[-1][0]
+    facts = []
+    since = deltas.pending(folder, version)
+    if since:
+        facts.append(f"{len(since)} delta(s) since V{version}, the latest {since[-1].stamp}")
+    if len(found) > 1 and version not in deltas.reconciled(folder):
+        owed = deltas.pending(folder, found[-2][0])
+        if owed:
+            facts.append(f"reconcile owed: {len(owed)} delta(s) against V{found[-2][0]} "
+                         f"(`book requirements reconcile`)")
+    return facts
 
 
 def requirements_status(root: Path, config: Config, today: datetime.date) -> str:
@@ -617,6 +660,7 @@ def requirements_status(root: Path, config: Config, today: datetime.date) -> str
     mapping = sources.get("folders") or {}
     out_of_scope = set(sources.get("out_of_scope") or [])
     refs = capture_refs(root, config)
+    day = capture_day(config)
     live, stale, unverified, lines, placed = [], [], [], [], set()
     shown: set[str] = set()
 
@@ -633,7 +677,8 @@ def requirements_status(root: Path, config: Config, today: datetime.date) -> str
         checked, outcome = snapshots.last_checked(read_me.read_text(encoding="utf-8", errors="replace")
                                                   if read_me.is_file() else "")
         facts = [f"newest {name!r} ({day})" if name else "no snapshot",
-                 f"last checked {checked} ({outcome})" if checked else "no Last checked line"]
+                 f"last checked {checked} ({outcome})" if checked else "no Last checked line",
+                 *delta_facts(root / rel)]
         return "; ".join(facts)
 
     def recorded(folder: str) -> None:
@@ -659,7 +704,7 @@ def requirements_status(root: Path, config: Config, today: datetime.date) -> str
         if folder in out_of_scope:
             lines.append(f"- {label} — live link, out of scope (book:check-sources does not fetch it) — {where}; {facts}")
             continue
-        due = capture_due(root, refs, f"{base}/{folder}", today) if folder else "unknown: no folder"
+        due = capture_due(root, refs, f"{base}/{folder}", today, day) if folder else "unknown: no folder"
         lines.append(f"- {label} — live link — {where}; {facts}" + ("" if facts == "as above" else f"; {due}")
                      + "; needs a live check")
         live.append(label)
@@ -686,14 +731,190 @@ def requirements_status(root: Path, config: Config, today: datetime.date) -> str
     read = ", ".join(ref for ref in refs if not ref.startswith("origin/chore/docs-")) or "no ref"
     read += f" and {others} unmerged origin/chore/docs-* branch(es)" if others else ""
     footer = (f"Read from the repository only ({index_rel} and the folders beside it); nothing was fetched. "
-              f"Weekly rule: {snapshots.WEEKLY_RULE}; this week began {snapshots.monday(today)}; captures read "
+              f"Weekly rule: {snapshots.WEEKLY_RULE}, taken from {CAPTURE_DAYS[day].capitalize()}; a move before "
+              f"then is a delta; this week began {snapshots.monday(today)}; captures read "
               f"from {read}, as last fetched (`git fetch origin` first).")
     return "\n".join([verdict, "", *lines, "", footer])
 
 
+def delta_source(root: Path, config: Config, args: argparse.Namespace) -> tuple[Path, str, bool]:
+    """(folder, its path from the root, whether it is the FSD's) for `requirements delta|reconcile`."""
+    sources = config.raw.get("requirements", {}).get("sources") or {}
+    fsd = sources.get("fsd_dir", "requirements/fsd").rstrip("/")
+    rel = (getattr(args, "folder", "") or fsd).replace("\\", "/").rstrip("/")
+    if not (root / rel).is_dir():
+        raise FactoryError(f"No folder {rel}/.")
+    return root / rel, rel, rel == fsd
+
+
+def live_threads(root: Path, config: Config, args: argparse.Namespace, is_fsd: bool) -> tuple[list[dict] | None, str]:
+    """(every comment thread, the Doc's modifiedTime) — from the connector's JSON, else Drive (the FSD only);
+    (None, "") only on --no-threads. Never None by accident: an unread source is "could not check"."""
+    sources = config.raw.get("requirements", {}).get("sources") or {}
+    if args.threads_json:
+        try:
+            data = json.loads(Path(args.threads_json).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise FactoryError(f"Could not read the threads JSON {args.threads_json}: {error}") from None
+        return deltas.from_connector(data), args.modified
+    if args.no_threads:
+        return None, args.modified
+    if not (is_fsd and sources.get("live_credential")):
+        raise FactoryError("The comment threads were not read. Pass --threads-json <the Drive connector's "
+                           "read_file_content(includeComments=true) JSON>, set live_credential (the FSD only — "
+                           "devtools/README.md, Private settings), or --no-threads to record that they were not "
+                           "checked.")
+    record = sources.get("live_check_record", f"{sources.get('fsd_dir', '')}/read-me.txt")
+    text = (root / record).read_text(encoding="utf-8", errors="replace") if (root / record).is_file() else ""
+    doc = fsd_doc_id(root, sources, text)
+    if not doc:
+        raise FactoryError(f"No FSD Google Doc link in {record} or {sources.get('links_file') or 'a links file'}.")
+    try:
+        token = drive.access_token(sources["live_credential"])
+        return drive.comment_threads(doc, token), drive.modified_time(doc, token)
+    except drive.DriveError as error:
+        raise FactoryError(f"Could not ask Google Drive: {error}") from None
+
+
+def threads_read_through(root: Path, config: Config, folder: Path, is_fsd: bool) -> str:
+    """The newest thread time already read: the last check's record (the FSD's) or the newest delta's."""
+    sources = config.raw.get("requirements", {}).get("sources") or {}
+    seen = [delta.threads_through for delta in deltas.all_deltas(folder) if delta.threads_through]
+    if is_fsd:
+        record = root / sources.get("live_check_record", f"{sources.get('fsd_dir', '')}/read-me.txt")
+        if record.is_file():
+            seen += THREADS_READ_THROUGH.findall(record.read_text(encoding="utf-8", errors="replace"))
+    return max(seen, default="")
+
+
+def requirements_delta(root: Path, config: Config, args: argparse.Namespace, now: datetime.datetime) -> str:
+    """
+    `requirements delta`: the live Doc (its PDF export, --pdf) against our newest capture, or the delta
+    after it; and its comment threads since the last read. No move, no file. --save writes the delta
+    into `<folder>/deltas/<week>/` — never a capture, so the week's one capture stays for the capture day.
+    """
+    folder, rel, is_fsd = delta_source(root, config, args)
+    found = deltas.revisions(folder)
+    if not found:
+        raise FactoryError(f"No `… - V<n>.pdf` in {rel}/: a delta is taken against a capture.")
+    version, newest = found[-1]
+    with_text = [delta for delta in deltas.pending(folder, version) if delta.text]
+    try:
+        if with_text:
+            base_lines, base_name = deltas.read_text(with_text[-1].text), f"the delta of {with_text[-1].stamp}"
+        else:
+            base_lines, base_name = None, newest.name
+        change = None
+        if args.pdf:
+            pdf = Path(args.pdf)
+            if not pdf.is_file():
+                raise FactoryError(f"No file {args.pdf}.")
+            live = deltas.pdf_text(pdf)
+            if base_lines is None:
+                base_lines = deltas.pdf_text(newest)
+            change = deltas.compare(base_lines, live, base_name, "the live Doc")
+    except deltas.DeltaError as error:
+        raise FactoryError(str(error)) from None
+    threads, modified = live_threads(root, config, args, is_fsd)
+    if not args.pdf and threads is None:
+        raise FactoryError("Nothing was compared: pass --pdf <the live Doc's PDF export>, the threads, or both.")
+    through = threads_read_through(root, config, folder, is_fsd)
+    new_threads = deltas.threads_since(threads, through) if threads is not None else None
+    through_now = max([through, *(t.get("modifiedTime", "") for t in threads or [])])
+    unchecked = [what for what, done in (("the text", bool(args.pdf)), ("the comment threads", threads is not None))
+                 if not done]
+    note = f" NOT checked: {' and '.join(unchecked)} — report it as could not check." if unchecked else ""
+    if change is None and not new_threads:
+        return (f"No change in {rel}/ since {base_name}" + (f" (threads read through {through})" if through else "")
+                + f": no delta written.{note}")
+    stamp = deltas.stamp_of(now)
+    week = folder / deltas.FOLDER / deltas.week_folder(now)
+    delta_path, text_path = week / f"{stamp}{deltas.DELTA_SUFFIX}", week / f"{stamp}{deltas.TEXT_SUFFIX}"
+    lines = [f"{rel}/ moved since {base_name} (V{version}):",
+             "  text: " + ("not checked" if not args.pdf else "unchanged" if change is None else
+                           f"+{change.added} / -{change.removed} lines, in: {'; '.join(change.sections)}"),
+             "  comment threads: " + ("not checked" if new_threads is None else
+                                      f"{len(new_threads)} new or replied to since {through or 'the start'}"
+                                      + (": " + ", ".join(t.get("id", "?") for t in new_threads) if new_threads else ""))]
+    if not args.save:
+        return "\n".join(lines + [f"Not written. --save writes {delta_path.relative_to(root).as_posix()}.{note}"])
+    if delta_path.exists() or text_path.exists():
+        raise FactoryError(f"{delta_path.relative_to(root).as_posix()} already exists — one delta a minute; "
+                           "a requirements record is never overwritten.")
+    source = "FSD" if is_fsd else folder.name
+    try:
+        if change is not None:
+            deltas.write_once(text_path, "\n".join(live) + "\n")
+        deltas.write_once(delta_path, without_emails(deltas.render_delta(
+            stamp, source, version, base_name, modified, change, bool(args.pdf), new_threads, through_now)))
+    except deltas.DeltaError as error:
+        raise FactoryError(str(error)) from None
+    written = [p.relative_to(root).as_posix() for p in (delta_path, text_path) if p.exists()]
+    return "\n".join(lines + [f"Saved {', '.join(written)}.",
+                              f"Now carry it through the Book, each commit naming the delta `{stamp}`; then record "
+                              f"the check in {rel}/read-me.txt: \"Last checked: {now.date()} - moved, delta {stamp} "
+                              f"recorded; captured at the next weekly sweep\" — the recorded modifiedTime stays the "
+                              f"last capture's.{note}"])
+
+
+def requirements_reconcile(root: Path, config: Config, args: argparse.Namespace, now: datetime.datetime) -> str:
+    """
+    `requirements reconcile`, after the weekly capture: the new V<n> against the last delta taken against
+    the capture before it — what the week's deltas missed, or the BA undid — and the commits that carried
+    each delta. No delta that week, no file: Part 3's comparison of the two captures is the whole story.
+    """
+    folder, rel, is_fsd = delta_source(root, config, args)
+    found = deltas.revisions(folder)
+    if len(found) < 2:
+        return f"{rel}/ holds fewer than two captures: nothing to reconcile, no file written."
+    (previous, previous_pdf), (version, newest) = found[-2], found[-1]
+    if version in deltas.reconciled(folder):
+        return f"V{version} is already reconciled in {rel}/{deltas.FOLDER}/: nothing to do."
+    owed = deltas.pending(folder, previous)
+    if not owed:
+        return (f"No delta was recorded against V{previous}: nothing to reconcile, no file written. Part 3's "
+                f"V{previous} → V{version} comparison is the whole story.")
+    with_text = [delta for delta in owed if delta.text]
+    try:
+        if with_text:
+            last, last_name = deltas.read_text(with_text[-1].text), f"the delta of {with_text[-1].stamp}"
+        else:
+            last, last_name = deltas.pdf_text(previous_pdf), previous_pdf.name
+        residual = deltas.compare(last, deltas.pdf_text(newest), last_name, newest.name)
+    except deltas.DeltaError as error:
+        raise FactoryError(str(error)) from None
+    refs = [ref for ref in (config.raw.get("base_ref", "origin/dev"), "HEAD")
+            if git(root, "rev-parse", "--verify", "--quiet", ref)[0] == 0]
+    commits = {delta.stamp: git_out(root, "log", "--format=%h %s", "--fixed-strings", f"--grep={delta.stamp}",
+                                    *refs).splitlines() if refs else [] for delta in owed}
+    lines = [f"V{version} against the {len(owed)} delta(s) since V{previous}: "
+             + ("the same as the last delta — every change was seen mid-week" if residual is None else
+                f"+{residual.added} / -{residual.removed} lines the deltas did not have, in: "
+                + "; ".join(residual.sections))]
+    lines += [f"  delta {delta.stamp}: " + (f"{len(commits[delta.stamp])} commit(s) name it" if commits[delta.stamp]
+                                            else "no commit names it — check by hand what carried it")
+              for delta in owed]
+    stamp = deltas.stamp_of(now)
+    target = folder / deltas.FOLDER / deltas.week_folder(now) / f"{stamp} - reconciled into V{version}.md"
+    if not args.save:
+        return "\n".join(lines + [f"Not written. --save writes {target.relative_to(root).as_posix()}."])
+    try:
+        deltas.write_once(target, deltas.render_reconcile(stamp, "FSD" if is_fsd else folder.name,
+                                                          previous, version, owed, commits, residual, last_name))
+    except deltas.DeltaError as error:
+        raise FactoryError(str(error)) from None
+    return "\n".join(lines + [f"Saved {target.relative_to(root).as_posix()}."])
+
+
 def command_requirements(root: Path, config: Config, args: argparse.Namespace) -> str:
     """`requirements status`: the index and our snapshots, offline (requirements_status). `requirements import`:
-    the old audit into the register (requirements_register.py, beside the checks)."""
+    the old audit into the register (requirements_register.py, beside the checks). `delta` and `reconcile`:
+    the moves between weekly captures (deltas.py)."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if args.action == "delta":
+        return requirements_delta(root, config, args, now)
+    if args.action == "reconcile":
+        return requirements_reconcile(root, config, args, now)
     if args.action == "import":
         checks = str(root / "devtools" / "checks")
         if checks not in sys.path:
@@ -905,7 +1126,7 @@ FINGERPRINT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 def content_fingerprint(root: Path, config: Config) -> str:
     """
     The one owner of the review fingerprint: what /book:self-review reviewed, and what /book:commit compares
-    to reuse that verdict. It hashes the merge base with the base branch (origin/dev, even on a
+    to reuse that verdict. It hashes the merge base with the base branch (even on a
     stacked branch) and the tree the working copy would commit: every tracked file as it stands,
     staged or not, and every untracked file .gitignore does not exclude, by name, mode and content.
     Committing exactly that work leaves the hash unchanged, so a verdict given before the commit can
@@ -1961,23 +2182,26 @@ def range_lines(root: Path, base: str, dev: str, label: str, paths: bool) -> lis
 def command_sync_plan(root: Path, config: Config, args: argparse.Namespace) -> str:
     """
     /book:sync-sources's Phase 0, the mechanical half (skills audit L5): fetch; pin the SHAs the pass
-    compares; read the skill's last-sync line from origin/dev; the mode it implies and the delta set;
+    compares; read the skill's last-sync line from the base branch (`base_ref`); the mode it implies and the delta set;
     QA's deployed commit; DEV minus QA. Read-only — it writes no file and changes no branch (the fetch
     updates remote-tracking refs, nothing else). The skip rules are printed with the facts it has and
     decided by none of it: they are judgement, and stay the skill's, as do the branch and the baseline
     confirmation.
     """
     lines: list[str] = []
-    if git(root, "fetch", "--quiet", "origin", "dev", "qa")[0] != 0:
+    base_ref = config.raw.get("base_ref", "origin/dev")
+    base_branch = base_ref.split("/", 1)[1] if base_ref.startswith("origin/") else base_ref
+    if git(root, "fetch", "--quiet", "origin", base_branch)[0] != 0:
         lines.append("WARN  git fetch failed — the SHAs below are origin as last fetched")
-    dev = commit_of(root, "origin/dev")
+    git(root, "fetch", "--quiet", "origin", "qa")  # for reference only; many projects have no qa branch
+    dev = commit_of(root, base_ref)
     if not dev:
-        raise FactoryError("origin/dev does not resolve in this clone; fetch it and re-run.")
+        raise FactoryError(f"{base_ref} (base_ref) does not resolve in this clone; fetch it and re-run.")
     qa = commit_of(root, "origin/qa")
     branch = current_branch(root) or "?"
     dirty = len([line for line in git_strict(root, "status", "--porcelain").splitlines() if line])
-    lines += ["Baseline — pinned; compare against these SHAs, not the moving refs. If dev moves during the run, say so:",
-              f"  origin/dev   {dev}",
+    lines += [f"Baseline — pinned; compare against these SHAs, not the moving refs. If {base_branch} moves during the run, say so:",
+              f"  {base_ref:<12} {dev}",
               f"  origin/qa    {qa or 'not found'} — the qa branch: NOT the QA baseline (nothing deploys from qa yet)",
               f"  checkout     {branch}, " + ("clean" if not dirty else f"{dirty} uncommitted path(s)"),
               "", "QA's deployed commit — the QA baseline (book deploy status --target qa, read-only):"]
@@ -1993,7 +2217,7 @@ def command_sync_plan(root: Path, config: Config, args: argparse.Namespace) -> s
     else:
         lines.append("  → baseline: none — stop and ask the person; never fall back to the qa branch")
 
-    lines += ["", f"Last sync — the `**Last requirements sync:**` line in {SYNC_RECORD} on origin/dev:"]
+    lines += ["", f"Last sync — the `**Last requirements sync:**` line in {SYNC_RECORD} on {base_ref}:"]
     found = LAST_SYNC.search(git_out(root, "show", f"{dev}:{SYNC_RECORD}"))
     synced = commit_of(root, found.group(2)) if found else ""
     on_dev = bool(synced) and git(root, "merge-base", "--is-ancestor", synced, dev)[0] == 0
@@ -2004,7 +2228,7 @@ def command_sync_plan(root: Path, config: Config, args: argparse.Namespace) -> s
         days = (datetime.date.today() - when).days
         lines.append(f"  {when} · dev {found.group(2)} · {found.group(3)} — {days} day(s) ago")
         if not on_dev:
-            lines.append(f"  its commit {found.group(2)} is not in this clone or not on origin/dev — run full")
+            lines.append(f"  its commit {found.group(2)} is not in this clone or not on {base_ref} — run full")
     suggested = "delta" if found and on_dev else "full"
     mode = args.mode or suggested
     lines += ["", f"Mode: {mode}" + (" (asked)" if args.mode else " (suggested)") +
@@ -2021,7 +2245,7 @@ def command_sync_plan(root: Path, config: Config, args: argparse.Namespace) -> s
         lines.append("  plus every doc that cites a section this pass's FSD change list names — the skill adds "
                      "those after Phase 1")
 
-    lines += ["", "DEV minus QA:"]
+    lines += ["", f"{base_branch.upper()} minus QA:"]
     if baseline:
         lines += range_lines(root, baseline, dev, "QA's deployed commit", paths=True)
         lines.append(f"  Phase 5 sorts it: python devtools/checks/task-evidence.py --since {baseline[:12]}")
@@ -2076,7 +2300,7 @@ def parser(prog: str = "book") -> argparse.ArgumentParser:
     reviewed.add_argument("--fingerprint", default=None,
                           help="the hash `book fingerprint` printed when the review began; recorded only when "
                                "this commit holds exactly that content")
-    sub.add_parser("fingerprint", help="the hash of what a review covers: the change against origin/dev, committed "
+    sub.add_parser("fingerprint", help="the hash of what a review covers: the change against the base branch, committed "
                                        "or not, untracked files included")
     protection = sub.add_parser("protection", help="read the branch restrictions back from Bitbucket")
     protection.add_argument("--check", action="store_true", help="exit 1 when a decided rule is missing")
@@ -2097,16 +2321,28 @@ def parser(prog: str = "book") -> argparse.ArgumentParser:
     page.add_argument("--print", action="store_true", help="also print those pages' text")
     requirements = sub.add_parser("requirements", help="offline: every requirements source, our newest snapshot, "
                                                        "its last check and the weekly capture rule; never fetches")
-    requirements.add_argument("action", choices=["status", "import"],
+    requirements.add_argument("action", choices=["status", "import", "delta", "reconcile"],
                               help="import: the old audit (docs/Audit/spec-traceability.md) into the requirements "
-                                   "register, once; report first")
+                                   "register, once; report first. delta: a move of a live Doc between weekly "
+                                   "captures; reconcile: after the weekly capture, the new V<n> against them")
     requirements.add_argument("--apply", action="store_true", help="import: write the register")
+    requirements.add_argument("--folder", default="", help="delta, reconcile: the source's folder (default: fsd_dir) — "
+                                                           "any folder of '<Name> - V<n>.pdf' captures")
+    requirements.add_argument("--pdf", default="", help="delta: the live Doc's PDF export, compared with our newest "
+                                                        "capture or the delta after it")
+    requirements.add_argument("--threads-json", default="", help="delta: the Drive connector's read_file_content"
+                                                                 "(includeComments=true) JSON, instead of Drive")
+    requirements.add_argument("--no-threads", action="store_true",
+                              help="delta: the comment threads were not read; the delta records it")
+    requirements.add_argument("--modified", default="", help="delta: the Doc's modifiedTime, when not read from Drive")
+    requirements.add_argument("--save", action="store_true", help="delta, reconcile: write the record (only when "
+                                                                  "something moved)")
     sync = sub.add_parser("sync-plan", help="read-only: /book:sync-sources's pinned SHAs, last sync, mode, delta set, "
                                             "QA's deployed commit and the skip rules to confirm")
     sync.add_argument("--mode", choices=SYNC_MODES, default="", help="the mode the person asked for; default: suggested")
     scope = sub.add_parser("review-scope", help="which review checklist files the change needs read (over-includes when unsure)")
-    scope.add_argument("paths", nargs="*", help="the changed paths; default: this branch against origin/dev, committed or not")
-    scope.add_argument("--range", default="", help="a git diff range instead, e.g. origin/dev...origin/feature/x (an open PR)")
+    scope.add_argument("paths", nargs="*", help="the changed paths; default: this branch against the base branch, committed or not")
+    scope.add_argument("--range", default="", help="a git diff range instead, e.g. <base>...origin/feature/x (an open PR)")
     impact_parser = sub.add_parser("impact", help="what the change reaches")
     impact_parser.add_argument("paths", nargs="*")
     impact_parser.add_argument("--ci", action="store_true", help="the local CI tier and integration filter (ci-local.sh)")

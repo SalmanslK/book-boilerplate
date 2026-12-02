@@ -9,8 +9,9 @@ naming its folders at the start of a line (`fsd/`). A folder's own read-me.txt k
 
 The weekly rule (requirements/read-me.txt, Cadence; /book:check-sources, Phase 4): **at most one capture
 per source per week**, Monday to Sunday. A capture is a snapshot file added or replaced in a source's
-folder; its `read-me.txt`, its `backup/` folder (a superseded copy moved aside) and a saved
-`comment-threads - <date>.md` (a record, not a capture) are not captures.
+folder; its `read-me.txt`, its `backup/` folder (a superseded copy moved aside), a saved
+`comment-threads - <date>.md` (a record, not a capture) and its `deltas/` folder (the moves recorded between
+captures, deltas.py) are not captures.
 
 Standard library only; reads text, runs nothing.
 """
@@ -110,8 +111,8 @@ def last_checked(read_me: str) -> tuple[str, str]:
 
 def is_snapshot(path: str, folder: str) -> bool:
     """
-    A capture's file: under `folder/`, and not its read-me.txt, a dotfile (.gitkeep), a file in backup/
-    or a comment-threads record.
+    A capture's file: under `folder/`, and not its read-me.txt, a dotfile (.gitkeep), a file in backup/ or
+    deltas/, or a comment-threads record.
     """
     prefix = folder.rstrip("/") + "/"
     if not path.startswith(prefix):
@@ -120,7 +121,7 @@ def is_snapshot(path: str, folder: str) -> bool:
     name = rest.rsplit("/", 1)[-1]
     if name.lower() == "read-me.txt" or name.lower().startswith("comment-threads") or name.startswith("."):
         return False
-    return "/backup/" not in "/" + rest.lower()
+    return not any(part in "/" + rest.lower() for part in ("/backup/", "/deltas/"))
 
 
 def version(name: str) -> int:

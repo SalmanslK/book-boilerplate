@@ -90,6 +90,9 @@ fsd_link_label = "FSD"
 # N14) - for example "requirements/permissions-matrix".
 snapshot_dirs = []
 out_of_scope = []
+# The weekday of the weekly capture (requirements/read-me.txt, Cadence): a live source that moves before it
+# is recorded as a delta (`book requirements delta`), and captured as the next V<n> on this day or after.
+capture_day = "friday"
 
 # `book requirements status`: the folder under requirements/ that holds each LINKS line's snapshots.
 [requirements.sources.folders]
