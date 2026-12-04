@@ -2039,7 +2039,7 @@ class InlineCodeTests(unittest.TestCase):
 
 
 class McpAndMoreStoresTests(unittest.TestCase):
-    """Book D133 and D134: MCP tools given a credential store, Drive verbs read whole, more stores and writers."""
+    """Book D133 and Book D134: MCP tools given a credential store, Drive verbs read whole, more stores and writers."""
 
     def test_an_mcp_tool_given_the_private_file_is_refused(self):
         private = guard.private_settings_path().replace("\\", "/")

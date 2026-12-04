@@ -9,14 +9,22 @@ right not granted below.
 2. Not allowed without the author's written permission:
    - publishing, sharing, selling, sublicensing or otherwise distributing the software, or a changed
      version of it, on its own or inside a template, kit or tool that others install;
-   - removing this notice, or presenting the software or any part of it as your own work.
+   - removing this notice from the software or a copy of it you share with permission, or presenting the
+     software or any part of it as your own work.
 
-3. Your projects stay yours. A project's own code and documents belong to its owner. The parts of
+3. Plugin directories and marketplaces. Anthropic's Claude plugin directory, and any Claude Code plugin
+   marketplace, may list, host, mirror and cache the unchanged software and offer it for people to
+   install, and the book plugin may fetch it into a project. Each person who receives it from there
+   receives it under this licence.
+
+4. Your projects stay yours. A project's own code and documents belong to its owner. The parts of
    this software inside a project remain the author's, under this licence. A project does not have
    to carry this file.
 
-4. No warranty. The software is provided "as is", without warranty of any kind. The author is not
+5. No warranty. The software is provided "as is", without warranty of any kind. The author is not
    liable for any claim or damage arising from its use.
 
 Versions published before this licence were released under the MIT licence, and those copies keep
 it.
+
+SPDX identifier: LicenseRef-Book-Proprietary.

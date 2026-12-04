@@ -18,6 +18,9 @@ row, and when a finding is not a defect: [the Book's rules for documents](../.cl
 
 ## Open
 
+**Sev**, in plain words: 🔴 critical, fix before anything else (security, data lost or wrong, a main flow
+broken) · 🟠 high, fix before the next release · 🟡 medium, has a workaround · 🔵 low, minor.
+
 | Id | Sev | Status | Type | Source | Defect | Where | Note |
 |---|---|---|---|---|---|---|---|
 | D97 | 🔵 | Open | tooling-ci | developer: the first project's Book upgrade | **Known limit:** a project cannot add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files, which then stop receiving the Book's updates | `.githooks/pre-commit`, `devtools/checks/ci-local.sh` | Not fixed in 1.6.1. Planned for the next minor release: a settings hook for project checks ([plan §9.2](plans/book-v1-6-common-split.md)); found 2026-11-24 |
@@ -167,3 +170,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D136** — an upgrade from a copy with no tags bumped the version anyway. Fixed in v1.7.13.
 - **D137** — init from a plain copy left the git hooks not executable. Fixed in v1.7.13.
 - **D138** — answers that meant "none" still left slots to fill. Fixed in v1.7.13.
+- **D139** — `book verify` took about 20 minutes because it ran every self-test suite. Fixed in v1.7.13.

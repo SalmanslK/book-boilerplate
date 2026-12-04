@@ -4,7 +4,7 @@ book verify|init|upgrade — whether this repository's Book is set up, setting o
 The Book is the documentation, requirements and AI-rules architecture every session works inside:
 the instruction files, the owner documents, `requirements/`, the hooks, the guard and the checks.
 
-    book verify [--target <repo>] [--no-self-tests]
+    book verify [--target <repo>] [--self-tests]
     book init --params <book.toml> [--target <repo>]
     book upgrade --target <repo> [--apply]
 
@@ -1087,7 +1087,10 @@ def run_existing(ctx: Context) -> list[Line]:
         for folder in folders:
             jobs.append((f"run-self-tests.py {folder}", ["devtools/checks/run-self-tests.py", folder], SELF_TEST_SECONDS))
     else:
-        lines.append(Line(COULD_NOT, "self-tests", "skipped by --no-self-tests; not passed", "E"))
+        # A first verify took ~20 minutes running the template's own suites (Book D139): the local CI runs them
+        # before every pull request, so here they run only when asked.
+        lines.append(Line(NA, "self-tests", "not run here: the local CI runs them (`sh devtools/checks/ci-local.sh`); "
+                                            "`book verify --self-tests` runs them now", "E"))
     with ThreadPoolExecutor(max_workers=4) as pool:
         lines += list(pool.map(lambda job: run_script(ctx, *job), jobs))
     return lines
@@ -2399,7 +2402,9 @@ def add_parser(sub, prog: str = "book") -> None:
     book.add_argument("--target", default="", help="the repository; default: this one")
     book.add_argument("--params", default="", help="init: the parameter file (default <target>/book.toml)")
     book.add_argument("--no-verify", action="store_true", help="init: stop after creating; do not run verify")
-    book.add_argument("--no-self-tests", action="store_true", help="verify: skip the self-test suites (reported, never passed)")
+    book.add_argument("--self-tests", action="store_true", help="verify: also run the self-test suites (the local CI "
+                      "runs them; without this flag they are N/A)")
+    book.add_argument("--no-self-tests", action="store_true", help="verify: skip the self-test suites (the default)")
     book.add_argument("--apply", action="store_true",
                       help="upgrade: update the files the project has not changed, and bump book_version")
     book.add_argument("--diffs", default="", help="upgrade: the file for the BEHIND and NEW diffs, which --apply "
@@ -2433,11 +2438,11 @@ def main(root: Path, config_raw: dict, args, private: dict | None = None, run: R
             return text, ok
         # After init: its factory.toml says where that repository's private settings live.
         ctx = Context(target, load_target_config(target), manifest, run, theirs(),
-                      self_tests=not args.no_self_tests)
+                      self_tests=getattr(args, "self_tests", False) and not args.no_self_tests)
         report, ready = verify(ctx)
         return f"{text}\n\n{report}", ok and ready
     ctx = Context(target, config_raw if same else load_target_config(target), manifest, run,
-                  theirs(), self_tests=not args.no_self_tests)
+                  theirs(), self_tests=getattr(args, "self_tests", False) and not args.no_self_tests)
     return verify(ctx)
 
 

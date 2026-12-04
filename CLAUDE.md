@@ -54,6 +54,7 @@ them, and are not rules here.
 | The pointer other AI tools read first | `AGENTS.md` |
 | How to install and use the boilerplate | `README.md` |
 | What a person does by hand when taking each release | `UPGRADE-NOTES.md` |
+| How to cut a release of the Book and the book plugin | `RELEASING.md` |
 | The tooling — checks, the Book CLI, the guard, the template and its packs; the enforced-rules table | `devtools/README.md` |
 
 ## Coding principles (every stack)

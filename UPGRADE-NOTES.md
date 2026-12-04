@@ -4,6 +4,19 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.13** (book plugin v1.0.16): the guard closes the bypasses a security review found (D126-D134): odd
+Windows path forms, a session working from above the project, credential read-outs, a switch to a protected
+branch followed by a commit or push, lower-level pushes, a time limit, inline code, every MCP tool, and more
+credential stores. The hook now runs `devtools/factory/hooks/run_guard.py` (new), which keeps the guard's compiled
+form between calls, and asks before writes to `.mcp.json`, `.git/hooks/` and `~/.claude/` hooks, skills and
+`CLAUDE.md`. `book upgrade --apply` keeps the version when the installed one cannot be rebuilt (D136) and says what
+it leaves unstaged (D135); `book init` from a plain copy sets the hooks executable (D137); `jira_site = "none"`
+leaves no Jira slot (D138); `book verify` no longer runs the self-test suites, which the local CI runs (`--self-tests` runs
+them too, D139). A 1.7 project upgrades with `book upgrade --apply`; a project whose
+`.claude/settings.json` the upgrade keeps (CHANGED or CONFLICT) merges the new hook command and matcher
+(`mcp__.*`) and moves `ref` to `v1.0.16` by hand, and one with its own `[ai_files] paths` or `[guard] ask` adds
+`.mcp.json` and `.git/hooks/**` to both.
+
 **1.7.12** (book plugin v1.0.15): a new Book gets `devtools/factory/deltas.py`, without which every `book` command
 failed (D125), and `devtools/checks/test_requirements_register.py`. A 1.7 project upgrades with
 `book upgrade --apply`; one that already holds `deltas.py` (copied by hand) keeps it as it is. A project whose

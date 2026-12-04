@@ -31,7 +31,7 @@ branches, `[guard]`, `[commands]`, `[ai_files]`, the tracker. No tool carries a 
 | `check-skills.py` | Every skill loads: frontmatter, name, description length | pre-commit, local CI |
 | `task-evidence.py`, `test-trend.py` | A Built task's evidence in git; the self-test counts over time | `/book:progress`, local CI |
 | `ledger_ids.py` | Every question's and defect's status, read from their ledgers, and what a line says about one: one reader, not a copy per skill | `/book:sync-sources` (`id_status.py`), `/book:check-guides`, `/book:raise` (`next_id.py`) |
-| `run-self-tests.py <folder>` | Runs a folder's `test_*.py` across processes; fails on zero tests or any skip | local CI, `book verify` |
+| `run-self-tests.py <folder>` | Runs a folder's `test_*.py` across processes; fails on zero tests or any skip | local CI, `book verify --self-tests` |
 | `ci-local.sh` | The pull request's gate: the checks, the self-tests and `[commands]`, as deep as the change reaches | before a pull request |
 
 **An allow-list lives in `devtools/factory/factory.toml`, never in a check.** Every entry gives its reason,

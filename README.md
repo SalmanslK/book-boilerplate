@@ -19,7 +19,15 @@ in `devtools/factory/factory.toml`.
 
 ## Install
 
-Python 3.11+ and git; nothing else.
+Python 3.11+, git and a POSIX `sh` (on Windows, Git Bash's) are needed everywhere.
+
+**Supported**
+
+| | Works | Not yet |
+|---|---|---|
+| Git host | Bitbucket: `book pr`, `book protection`, `book ai-files` | GitHub and others: those three commands stop and say so; the rest of the Book works |
+| OS | Windows (tested), Linux and macOS (the tools are standard-library Python and `sh`) | The FE-guides Drive publisher needs Windows PowerShell |
+| Optional tools | `curl` (Bitbucket), `rclone` (Drive), `ssh` (the deploy pack), `pdftotext` (FSD PDFs) | — |
 
 **A new repository (greenfield):**
 

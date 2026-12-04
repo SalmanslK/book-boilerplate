@@ -335,7 +335,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.12"}}
+        version = {"book": {"book_version": "1.7.13"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1099,6 +1099,22 @@ class InstalledSettings(unittest.TestCase):
         self.assertEqual(settings["book"], {"name": "Acme", "size_warning": 1500})
         self.assertEqual(settings["review_scope"]["always"], ["B0"])
         self.assertEqual(settings["code_rules"][0]["id"], "no-print")
+
+
+class VerifySelfTests(BookCase):
+    """Book D139: a first `book verify` ran the template's self-test suites for ~20 minutes; the local CI runs them."""
+
+    def test_without_the_flag_the_suites_are_not_applicable_and_with_it_they_run(self):
+        parser = __import__("argparse").ArgumentParser()
+        book.add_parser(parser.add_subparsers(dest="command"))
+        self.assertFalse(parser.parse_args(["book", "verify"]).self_tests)
+        self.assertTrue(parser.parse_args(["book", "verify", "--self-tests"]).self_tests)
+        ctx = __import__("dataclasses").replace(self.ctx(), self_tests=False)
+        with unittest.mock.patch.object(book, "existing_checks", return_value=[]):
+            lines = book.run_existing(ctx)
+        line = next(line for line in lines if line.element == "self-tests")
+        self.assertEqual(line.status, book.NA)
+        self.assertIn("book verify --self-tests", line.render())
 
 
 class ExecutableWithoutGit(unittest.TestCase):
@@ -2295,8 +2311,11 @@ class TheRealTemplate(unittest.TestCase):
     def test_the_skeletons_parse_once_filled(self):
         import tomllib
         text = (HERE / "book-template/skeletons/factory.toml.tmpl").read_text(encoding="utf-8")
-        filled = tomllib.loads(book.fill_skeleton(text, dict(PARAMS)))
+        filled = tomllib.loads(book.fill_skeleton(text, dict(PARAMS, packs=["fe-guides"])))
         self.assertEqual(filled["fe_guides"]["drive_folder_id"], "<FILL-FE-DRIVE-FOLDER-ID>", "never a guessed folder")
+        # Book D138: without the fe-guides pack nothing publishes to Drive, so the folder is no slot to fill.
+        filled = tomllib.loads(book.fill_skeleton(text, dict(PARAMS, packs=[])))
+        self.assertEqual(filled["fe_guides"]["drive_folder_id"], "")
         filled = tomllib.loads(book.fill_skeleton(text, dict(PARAMS, owners=[{"name": "A", "account_id": "1"}],
                                                              fe_drive_folder_id="F9")))
         self.assertEqual(filled["fe_guides"]["drive_folder_id"], "F9")
