@@ -858,6 +858,17 @@ class HooksWithoutPythonTests(RepoTestCase):
         self.assertIn("tried python3, python and py -3", done.stderr)
 
 
+class RuleTextInATableTests(unittest.TestCase):
+    """A marker in a table cell names the cell's own sentence, never the row's other cells (Book D142)."""
+
+    def test_a_marker_in_a_table_cell_starts_at_its_cell(self):
+        source = ("| Path | Contains |\n|---|---|\n| `database-scripts/` | Hand-written SQL only, never schema "
+                  "*[enforced: x]* |\n")
+        text = check_rules.rule_text(source, source.index("*[enforced"))
+        self.assertTrue(text.startswith("Hand-written SQL only"), text)
+        self.assertNotIn("|", text)
+
+
 class RunChecksTests(unittest.TestCase):
     """run-checks.py: the pre-commit hook's checks in one Python process, in order, stopping at the first failure."""
 

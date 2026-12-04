@@ -186,6 +186,11 @@ def rule_text(source: str, at: int) -> str:
     # after a fenced command took the item's heading and the command as its text.
     for boundary in re.finditer(r"\n\s*(?:\d+\.\s|```[^\n]*\n)", source[:at]):
         start = max(start, boundary.end() - 1)
+    # A marker in a table row starts at its own cell: from the line before, the row's other cells came along as
+    # "| | | path |" (the database-scripts row).
+    line_start = source.rfind("\n", 0, at) + 1
+    if source[line_start:at].lstrip().startswith("|"):
+        start = max(start, source.rfind("|", line_start, at))
     sentence = re.sub(r"\.?\s*Both$", "", plain(source[start + 1:at]).lstrip("- ").strip())
     if len(sentence) < 15:
         # "… Both *[enforced]*" covers the bullet's rules: name the bullet by its opening words.

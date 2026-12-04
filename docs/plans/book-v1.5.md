@@ -1,6 +1,6 @@
 # Book v1.5 — Retiring the old names
 
-**Status:** `In progress` · **Owner:** Boilerplate owner · **FSD:** — · **Checked against:** — · **FE guide:** — · **Depends on:** Book v1.0.0
+**Status:** `Built` · **Owner:** Boilerplate owner · **FSD:** — · **Checked against:** — · **FE guide:** — · **Depends on:** Book v1.0.0
 
 v1.4.0 named the Book's command `book` (`python devtools/book.py <command>`) and kept `factory`
 (`python devtools/factory/factory.py`) as an alias, and it kept a rename stub under every old skill name. v1.5
@@ -70,4 +70,4 @@ protected branch still older than v1.4.0, read from the project's own refs, as i
 | 1 | Push plugin tag v0.5.0, then release boilerplate v1.4.0 | — | BE | Built | — | — | 2026-11-22 |
 | 2 | Switch every §2 caller to `book` | — | BE | Built | — | — | — |
 | 3 | Remove the alias and the rename stubs (§3) | — | BE | Built | — | — | — |
-| 4 | Push plugin tag v0.6.0, then release boilerplate v1.5.0 | — | BE | Not started | — | — | — |
+| 4 | Push plugin tag v0.6.0, then release boilerplate v1.5.0 | — | BE | Built | — | — | — |

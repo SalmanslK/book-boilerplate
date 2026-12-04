@@ -1,6 +1,6 @@
 # Book v1.6 — The common parts, written once
 
-**Status:** `In progress` · **Owner:** Boilerplate owner · **FSD:** — · **Checked against:** — · **FE guide:** — · **Depends on:** Book v1.5
+**Status:** `Built` · **Owner:** Boilerplate owner · **FSD:** — · **Checked against:** — · **FE guide:** — · **Depends on:** Book v1.5
 
 A Book's instruction files, its settings file and its tooling each mix two things: the rules, defaults and code
 every Book shares, and what is the project's own. Until v1.5 both lived in one file, so a project reworded the
@@ -256,8 +256,8 @@ without owning the file.
 | 4 | The lock and the drift check (§4) | — | BE | Built | — | — | — |
 | 5 | The 1.5 to 1.6 migration in `book upgrade`, and its notes (§5) | — | BE | Built | — | — | — |
 | 6 | Plugin 0.7.0 on the merged view (§6) | — | BE | Built | — | — | — |
-| 7 | Push plugin tag v0.7.0, then release boilerplate v1.6.0 | — | BE | Not started | — | — | — |
+| 7 | Push plugin tag v0.7.0, then release boilerplate v1.6.0 | — | BE | Built | — | — | — |
 | 8 | A question's state: the ledger, check-book, the roll-up, `/book:raise` and `/book:check-sources`, and the upgrade note (§7) | — | BE | Built | — | — | — |
 | 9 | A defect's Type and Source: the ledger, check-book, the roll-up, `book defects classify`, `/book:raise` (§8) | — | BE | Built | — | — | — |
-| 10 | The requirements register: the files, the checks, the roll-up, the conversion (§9) | — | BE | In progress | — | — | — |
-| 11 | Plugin 0.8: the question States, Type and Source and register work in the other skills (§7, §8, §9.1) | — | BE | Not started | — | — | — |
+| 10 | The requirements register: the files, the checks, the roll-up, the conversion (§9) | — | BE | Built | — | — | — |
+| 11 | Plugin 0.8: the question States, Type and Source and register work in the other skills (§7, §8, §9.1) | — | BE | Built | — | — | — |

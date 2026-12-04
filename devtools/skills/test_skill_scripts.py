@@ -126,6 +126,51 @@ def working_directory(path: Path):
 heading_guard = load("heading_guard", HEADING_GUARD)
 
 
+class CloseDefectTests(unittest.TestCase):
+    """close_defect.py moves an open row into the archive's own columns and adds the Fixed line in id order."""
+
+    LEDGER = ("# Defects\n\n## Open\n\n| Id | Sev | Status | Type | Source | Defect | Where | Note |\n"
+              "|---|---|---|---|---|---|---|---|\n"
+              "| D7 | 🟡 | Open | bug | qa: T-1 | The total is wrong | `src/a.py` | found 2026-12-01 |\n\n"
+              "## Fixed\n\n- **D3** — an old one. Fixed in v1.\n- **D9** — a later one. Fixed in v2.\n")
+    ARCHIVE = ("# Closed\n\n## Fixed\n\n| Id | Sev | Status | Defect | Where | Found by | Note |\n"
+               "|---|---|---|---|---|---|---|\n| D3 | 🔵 | Fixed | Old | `x` | dev | Fixed in v1. |\n")
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / "docs/archive").mkdir(parents=True)
+        (self.root / "docs/defects.md").write_text(self.LEDGER, encoding="utf-8")
+        (self.root / "docs/archive/defects-closed.md").write_text(self.ARCHIVE, encoding="utf-8")
+
+    def close(self, *extra: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(HERE / "close_defect.py"), "D7", "--fixed-in", "fix/D7-total",
+                               "--summary", "the total was wrong", "--root", str(self.root), *extra],
+                              capture_output=True, text=True, encoding="utf-8",
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+
+    def test_without_apply_nothing_is_written(self):
+        done = self.close()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("| D7 | 🟡 | Fixed | The total is wrong | `src/a.py` | qa: T-1 |", done.stdout)
+        self.assertEqual((self.root / "docs/defects.md").read_text(encoding="utf-8"), self.LEDGER)
+
+    def test_apply_moves_the_row_and_adds_the_line_in_id_order(self):
+        self.assertEqual(self.close("--apply").returncode, 0)
+        ledger = (self.root / "docs/defects.md").read_text(encoding="utf-8")
+        archive = (self.root / "docs/archive/defects-closed.md").read_text(encoding="utf-8")
+        self.assertNotIn("| D7 |", ledger)
+        self.assertIn("*None open*", ledger)
+        self.assertLess(ledger.index("**D3**"), ledger.index("**D7**"))
+        self.assertLess(ledger.index("**D7**"), ledger.index("**D9**"))
+        self.assertIn("found 2026-12-01. Fixed in fix/D7-total. |", archive)
+
+    def test_an_id_that_is_not_open_is_refused(self):
+        done = subprocess.run([sys.executable, str(HERE / "close_defect.py"), "D3", "--fixed-in", "x", "--summary", "y",
+                               "--root", str(self.root)], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 1)
+
+
 class HeadingGuardClaimsTests(unittest.TestCase):
     """book:trim's Phase 5 relies on --claims for passages whose claims did not change."""
 
