@@ -4,6 +4,17 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.14** (book plugin v1.0.17): the rest of the review's findings. The guard refuses token read-outs in
+`python -c`, `.env` files, PowerShell-built command names, existing git aliases that push, and asks before links
+made inside the project and a `git stash pop` of protected files (D140); its hook tries `python` before the
+`python3` shim. Verify follows the project: owner checks are N/A off Bitbucket, `fsd_link = "none"` needs no FSD
+snapshot, a pin older than the release's own (`plugin_pin`) is named, and a brownfield init writes
+`.claude/settings.book-proposal.json` beside a kept settings file (D141). `devtools/skills/close_defect.py` closes a
+defect without reading the archive (D142). `.mcp.json`, `.git/hooks/**`, `.factory/**` and `.github/**` are AI
+files. A 1.7 project upgrades with `book upgrade --apply`; one with its own `[ai_files] paths` or `[guard] ask`
+adds `.factory/**` and `.github/**` to both, and one whose `.claude/settings.json` the upgrade keeps moves its hook
+to try `python` first and `ref` to `v1.0.17`.
+
 **1.7.13** (book plugin v1.0.16): the guard closes the bypasses a security review found (D126-D134): odd
 Windows path forms, a session working from above the project, credential read-outs, a switch to a protected
 branch followed by a commit or push, lower-level pushes, a time limit, inline code, every MCP tool, and more

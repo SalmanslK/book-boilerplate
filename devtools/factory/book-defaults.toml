@@ -57,7 +57,7 @@ ask = ["CLAUDE.md", "**/CLAUDE.md", "AGENTS.md", "AI-DEVELOPMENT-GUIDE.md",
        # What a later session runs or connects to without asking: the MCP servers and git's own hooks.
        ".mcp.json", ".git/hooks/**",
        # The guard's own record of what it refused (Book D140).
-       ".factory/**"]
+       ".factory/**", ".github/**"]
 ask_except = []
 # Words that are never DEV or QA: a deploy or a command naming one is refused as well.
 non_dev_targets = ["uat", "prod", "production", "preprod", "staging"]
@@ -126,7 +126,7 @@ paths = [
   "CLAUDE.md", "**/CLAUDE.md", "AGENTS.md", "AI-DEVELOPMENT-GUIDE.md",
   ".claude/**", ".cursor/**", ".githooks/**", "bitbucket-pipelines.yml",
   "devtools/factory/**", "devtools/checks/**",
-  ".mcp.json", ".git/hooks/**", ".factory/**",
+  ".mcp.json", ".git/hooks/**", ".factory/**", ".github/**",
 ]
 except = []
 

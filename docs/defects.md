@@ -174,3 +174,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D140** — the rest of the security review's guard gaps were open. Fixed in v1.7.14.
 - **D141** — verify asked for what a project's host, FSD or kept settings could not give, and passed an older pin. Fixed in v1.7.14.
 - **D142** — a malformed rules-table row, a stale project.md, and closing a defect read the whole archive. Fixed in v1.7.14.
+- **D143** — the self-tests had never run outside one Windows machine. Fixed in v1.7.14.

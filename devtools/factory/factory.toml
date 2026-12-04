@@ -5,7 +5,7 @@
 #
 # `book init` writes a project's copy from book-template/skeletons/factory.toml.tmpl.
 
-book_version = "1.7.13"
+book_version = "1.7.14"
 base_ref = "origin/main"
 protected_branches = ["main"]
 # Each person's private settings file — outside every repository, never read by a session
@@ -60,3 +60,7 @@ branches = ["main"]
 
 # [deploy], [deploy.tests], [deploy.DEV], [deploy.QA] — the deploy pack only.
 # [[modules]] — empty in the boilerplate; a project fills them.
+
+# The CI file the enforced-rules check reads, besides devtools/checks/ci-local.sh.
+[checks]
+ci_files = [".github/workflows/self-tests.yml"]
