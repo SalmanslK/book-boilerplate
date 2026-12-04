@@ -3,8 +3,8 @@
 Close a fixed defect: move its row from docs/defects.md's *Open* table into the archive's table, and add the
 one-line *Fixed* entry - without a session reading the whole archive (/book:raise, *Close a fixed defect*).
 
-    python devtools/skills/close_defect.py D12 --fixed-in "fix/D12-short-slug" --summary "what it was"
-    python devtools/skills/close_defect.py D12 --fixed-in "PR #140" --summary "what it was" --apply
+    python devtools/skills/close_defect.py D<n> --fixed-in "fix/D<n>-short-slug" --summary "what it was"
+    python devtools/skills/close_defect.py D<n> --fixed-in "PR #<n>" --summary "what it was" --apply
 
 Without --apply it prints the row as it will be archived and the *Fixed* line, and writes nothing. The row keeps
 its words; it is mapped onto the archive table's own columns by their headers: Status becomes `Fixed`, Source goes
