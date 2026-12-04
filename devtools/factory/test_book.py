@@ -2389,12 +2389,53 @@ class TheRealTemplate(unittest.TestCase):
         self.assertEqual(filled["fe_guides"]["drive_folder_id"], "F9")
 
 
+class ReleaseScript(unittest.TestCase):
+    """devtools/release.py bumps every place that names the release, on a copy."""
+
+    FILES = ("devtools/factory/book-template/manifest.toml", "devtools/factory/factory.toml",
+             "devtools/factory/test_book.py", "devtools/factory/test_book_config.py", ".claude/settings.json")
+
+    def test_it_bumps_the_version_and_the_pin_everywhere_and_nothing_else(self):
+        repo = HERE.parents[1]
+        current = MANIFEST["version"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for rel in self.FILES:
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(repo / rel, root / rel)
+            done = subprocess.run([sys.executable, str(repo / "devtools/release.py"), "9.9.9", "--plugin", "9.0.0",
+                                   "--root", folder], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            manifest = (root / self.FILES[0]).read_text(encoding="utf-8")
+            self.assertIn('version = "9.9.9"', manifest)
+            self.assertIn('plugin_pin = "9.0.0"', manifest)
+            self.assertIn('book_version = "9.9.9"', (root / self.FILES[1]).read_text(encoding="utf-8"))
+            config_tests = (root / self.FILES[3]).read_text(encoding="utf-8")
+            self.assertEqual(config_tests.count('"book_version": "9.9.9"'), 3)
+            self.assertIn('"book_version": "1.5.0"', config_tests, "an older version a test names stays")
+            self.assertNotIn(f'"book_version": "{current}"', config_tests)
+            self.assertIn('"ref": "v9.0.0"', (root / self.FILES[4]).read_text(encoding="utf-8"))
+
+    def test_check_writes_nothing_and_a_bad_version_is_refused(self):
+        repo = HERE.parents[1]
+        before = (repo / self.FILES[0]).read_bytes()
+        done = subprocess.run([sys.executable, str(repo / "devtools/release.py"), "9.9.9", "--check"],
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((repo / self.FILES[0]).read_bytes(), before)
+        bad = subprocess.run([sys.executable, str(repo / "devtools/release.py"), "1.7"], capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 2)
+
+
 if not is_template_source():
     # These two install from this repository as the source; only the boilerplate's own files can be.
     del TheRealTemplate.test_every_path_the_manifest_names_exists
     del TheRealTemplate.test_init_installs_each_stack_and_pack_from_the_real_template
     # About the template's own copy list: a project's book-template is a copy it never installs from (Book D145).
     del ShippedImports.test_every_local_module_a_shipped_script_imports_is_shipped
+    # devtools/release.py is the template's own tool; a project carries no copy.
+    del ReleaseScript.test_it_bumps_the_version_and_the_pin_everywhere_and_nothing_else
+    del ReleaseScript.test_check_writes_nothing_and_a_bad_version_is_refused
 
 
 class AnotherRepositoryPrivateSettingsTests(unittest.TestCase):
