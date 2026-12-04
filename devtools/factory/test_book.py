@@ -854,12 +854,14 @@ class ExistingChecks(BookCase):
         lines = {l.element: l for l in book.run_existing(self.ctx())}
         self.assertEqual(lines["check-book.py"].status, book.MISSING)
 
-    def test_skipped_self_tests_are_not_passed(self):
+    def test_self_tests_not_run_are_never_passed_and_name_the_local_ci(self):
+        # Book D139: verify leaves the suites to the local CI; it says so, never OK.
         self.scripts()
         ctx = self.ctx()
         ctx.self_tests = False
         lines = {l.element: l for l in book.run_existing(ctx)}
-        self.assertEqual(lines["self-tests"].status, book.COULD_NOT)
+        self.assertEqual(lines["self-tests"].status, book.NA)
+        self.assertIn("ci-local.sh", lines["self-tests"].render())
 
 
 class Verdict(unittest.TestCase):
