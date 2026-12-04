@@ -1069,6 +1069,8 @@ class Repo:
         """
         if cwd is None or not self.knows(cwd):
             return None
+        if same_folder(cwd, self.root):
+            return None  # the project's own top folder: two git starts saved on every push and commit
         theirs = self._git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd)
         ours = self._git("rev-parse", "--path-format=absolute", "--git-common-dir")
         if not theirs or not ours or same_folder(theirs, ours):

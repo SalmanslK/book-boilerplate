@@ -3034,7 +3034,7 @@ class GuardLauncherTests(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.bin, "ran")))
 
     def test_a_block_passes_through(self):
-        self.stub("python3", 'cat >/dev/null; echo blocked >&2; exit 2')
+        self.stub("python", 'cat >/dev/null; echo blocked >&2; exit 2')
         done = self.run_hook()
         self.assertEqual(done.returncode, 2)
 
