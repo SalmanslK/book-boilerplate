@@ -336,7 +336,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.14"}}
+        version = {"book": {"book_version": "1.7.15"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1987,6 +1987,8 @@ class Upgrade(unittest.TestCase):
     def test_a_new_hook_keeps_its_executable_bit_through_apply(self):
         self.write(self.target, ".claude/skills/s/SKILL.md", "# Acme skill, v2\n")  # no conflict left
         self.write(self.template, ".githooks/post-merge", "#!/bin/sh\necho merged\n")
+        # Executable on disk too: off Windows git takes the mode from the file whenever it is added again.
+        (self.template / ".githooks/post-merge").chmod(0o755)
         git(self.template, "add", "--", ".githooks/post-merge")
         git(self.template, "update-index", "--chmod=+x", "--", ".githooks/post-merge")
         self.release("1.2.0", {}, copy=(".githooks/*",))
