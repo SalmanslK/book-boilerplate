@@ -1,7 +1,8 @@
 # Upgrade notes
 
 What a person does by hand when taking a release; the fixes themselves are in
-[`docs/defects.md`](docs/defects.md#fixed).
+[`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
+up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
 **1.7.12** (book plugin v1.0.15): a new Book gets `devtools/factory/deltas.py`, without which every `book` command
 failed (D125), and `devtools/checks/test_requirements_register.py`. A 1.7 project upgrades with

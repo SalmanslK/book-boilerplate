@@ -2938,8 +2938,9 @@ class GuardLauncherTests(unittest.TestCase):
         self.project = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
         os.makedirs(os.path.join(self.project, "devtools", "factory", "hooks"))
-        open(os.path.join(self.project, "devtools", "factory", "hooks", "guard.py"), "w").close()
-        self.guard_path = self.project.replace("\\", "/") + "/devtools/factory/hooks/guard.py"
+        for name in ("guard.py", "run_guard.py"):
+            open(os.path.join(self.project, "devtools", "factory", "hooks", name), "w").close()
+        self.guard_path = self.project.replace("\\", "/") + "/devtools/factory/hooks/run_guard.py"
 
     def stub(self, name: str, body: str) -> None:
         path = os.path.join(self.bin, name)
@@ -2969,7 +2970,14 @@ class GuardLauncherTests(unittest.TestCase):
         done = self.run_hook(empty)
         decision = json.loads(done.stdout)["hookSpecificOutput"]
         self.assertEqual(decision["permissionDecision"], "deny")
-        self.assertIn("guard.py is not in this project", decision["permissionDecisionReason"])
+        self.assertIn("is not in this project", decision["permissionDecisionReason"])
+        self.assertFalse(os.path.exists(os.path.join(self.bin, "ran")))
+
+    def test_the_stub_without_the_guard_beside_it_refuses_too(self):
+        self.stub("python3", 'echo ran > "' + self.bin.replace("\\", "/") + '/ran"; exit 0')
+        os.remove(os.path.join(self.project, "devtools", "factory", "hooks", "guard.py"))
+        decision = json.loads(self.run_hook().stdout)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
         self.assertFalse(os.path.exists(os.path.join(self.bin, "ran")))
 
     def test_a_block_passes_through(self):

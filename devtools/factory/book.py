@@ -1230,18 +1230,22 @@ def fill_skeleton(text: str, params: dict) -> str:
     owners = params.get("owners") or []
     owners_toml = ",\n".join(f'    {{ name = "{o.get("name", "")}", account_id = "{o.get("account_id", "")}" }}'
                              for o in owners) or '    # <!-- FILL: { name = "...", account_id = "..." } per owner -->'
+    no_tracker = str(params.get("jira_site") or "").strip().lower() == "none"
     values = {
         "name": params["name"], "title": params["title"], "slug": params["slug"], "env_prefix": params["env_prefix"],
         "base_branch": params["base_branch"], "base_ref": f"origin/{params['base_branch']}",
         "stack": params["stack"], "packs": ", ".join(json.dumps(p) for p in params.get("packs") or []),
         "protected_branches": ", ".join(f'"{b}"' for b in params["protected_branches"]),
         "protected_list": ", ".join(f"`{b}`" for b in params["protected_branches"]),
-        "jira_site": params["jira_site"] or "<!-- FILL: Jira site, or remove [jira] -->",
-        "jira_key": params["jira_key"] or "<!-- FILL: Jira project key -->",
+        # "none": the project keeps no Jira, so no slot is left to fill (Book D138); "" still means "not yet".
+        "jira_site": "" if no_tracker else params["jira_site"] or "<!-- FILL: Jira site, or remove [jira] -->",
+        "jira_key": "" if no_tracker else params["jira_key"] or "<!-- FILL: Jira project key -->",
         "fsd_label": params["fsd_label"] or "FSD",
         "fsd_link": params["fsd_link"] or "<link>",
         "local_ci_required": "false" if params["ci_live"] else "true",
-        "fe_drive_folder_id": params["fe_drive_folder_id"] or "<FILL-FE-DRIVE-FOLDER-ID>",
+        # Only the fe-guides pack publishes to Drive: without it the folder id is no slot (Book D138).
+        "fe_drive_folder_id": params["fe_drive_folder_id"] or (
+            "<FILL-FE-DRIVE-FOLDER-ID>" if "fe-guides" in (params.get("packs") or []) else ""),
         "owners_toml": owners_toml,
         "book_version": str(params.get("book_version") or "<!-- FILL: the template version -->"),
         "pack_instruction_rows": params.get("pack_instruction_rows") or "",
@@ -1889,17 +1893,27 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
             code, text = run(["git", "rm", "-q", "--", *retired], target, 120)
             if code != 0:
                 out.append(f"{WRONG} git rm the retired template files: {(text.splitlines() or [''])[-1][:160]}")
-        # What the Book wrote, for check-book's drift check: the files it owns as this version renders them.
-        write_lock(target, new_files)
-        run(["git", "add", "--", book_config.LOCK], target, 60)
         config_path = target / CONFIG_RELATIVE
-        if unmerged:
+        if installed and not known:
+            # The installed version could not be rebuilt, so the files that differ were kept (UNKNOWN): the version
+            # and the lock stay, or the next run would take those old files for the project's own changes (Book D136).
+            out += ["", f"Updated {len(written)} (left unstaged: review them with `git diff`, then stage them), created {len(created)} (staged); {CONFIG_RELATIVE} book_version "
+                    f"stays {installed} and the lock is not written: the installed version could not be rebuilt. Run "
+                    f"again from a git clone of the template that holds tag v{installed} (a copy or an archive has "
+                    "no tags). Commit the updated and the created files together."]
+        else:
+            # What the Book wrote, for check-book's drift check: the files it owns as this version renders them.
+            write_lock(target, new_files)
+            run(["git", "add", "--", book_config.LOCK], target, 60)
+        if installed and not known:
+            pass
+        elif unmerged:
             # The installed version stays the record (a Book from before the stamp gets it written now, as its
             # copied manifest was just updated), so the template's change is still there to merge.
             stamp_version(config_path, installed)
             set_book_key(config_path, PENDING_FOR, new_version)
             set_book_key(config_path, PENDING_MERGE, unmerged)
-            out += ["", f"Updated {len(written)}, created {len(created)} (staged); {CONFIG_RELATIVE} book_version "
+            out += ["", f"Updated {len(written)} (left unstaged: review them with `git diff`, then stage them), created {len(created)} (staged); {CONFIG_RELATIVE} book_version "
                     f"stays {installed}: {len(unmerged)} file(s) to merge by hand are listed in [book] "
                     f"{PENDING_MERGE}. Merge each, take it off the list (leave [book] {PENDING_FOR} as it is: "
                     "without it the next run lists them all again), then run --apply again. Review `git diff` "
@@ -1908,8 +1922,8 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
             stamp_version(config_path, new_version)
             set_book_key(config_path, PENDING_MERGE, None)
             set_book_key(config_path, PENDING_FOR, None)
-            out += ["", f"Updated {len(written)}, created {len(created)} (staged); {CONFIG_RELATIVE} book_version "
-                    f"{installed or 'unknown'} -> {new_version}. Review `git diff` and commit."]
+            out += ["", f"Updated {len(written)} (left unstaged: review them with `git diff`, then stage them), created {len(created)} (staged); {CONFIG_RELATIVE} book_version "
+                    f"{installed or 'unknown'} -> {new_version}. Commit the updated and the created files together."]
             # A file settled by hand as other than the Book's copy (merged with the project's own text, or kept
             # removed) is drift from the lock just written: said here, not first by check-book in CI.
             accepted = {str(e.get("file")) for e in (config.get("book") or {}).get("drift_accepted") or []
@@ -2359,7 +2373,12 @@ def executable_in_template(template_root: Path, manifest: dict, params: dict, pa
     pairs = substitutions(manifest, params)
     code, modes = run(["git", "ls-files", "-s"], template_root, 120)
     if code != 0:
-        return set()
+        # A copy of the template that is no git checkout keeps no modes: the hooks and the shell scripts are the
+        # files git must run, so they are executable (a copy left the hooks 100644 and the first commit failed,
+        # Book D137).
+        return {target_path(rel, source, template_root, manifest, pairs)
+                for rel, source in template_sources(template_root, manifest, packs)
+                if rel.startswith(".githooks/") or rel.endswith(".sh")}
     executable = {entry.split("\t", 1)[1] for entry in modes.splitlines()
                   if entry.startswith("100755 ") and "\t" in entry}
     return {target_path(rel, source, template_root, manifest, pairs)

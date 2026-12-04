@@ -124,6 +124,7 @@ paths = [
   "CLAUDE.md", "**/CLAUDE.md", "AGENTS.md", "AI-DEVELOPMENT-GUIDE.md",
   ".claude/**", ".cursor/**", ".githooks/**", "bitbucket-pipelines.yml",
   "devtools/factory/**", "devtools/checks/**",
+  ".mcp.json", ".git/hooks/**",
 ]
 except = []
 

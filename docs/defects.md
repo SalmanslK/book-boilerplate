@@ -163,3 +163,7 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D132** — inline code in other interpreters was not judged. Fixed in v1.7.13.
 - **D133** — MCP tools other than Drive were not judged, and `readAndDelete` read as a read. Fixed in v1.7.13.
 - **D134** — more credential stores and two kinds of writer were not covered. Fixed in v1.7.13.
+- **D135** — the upgrade's message said every file was staged. Fixed in v1.7.13.
+- **D136** — an upgrade from a copy with no tags bumped the version anyway. Fixed in v1.7.13.
+- **D137** — init from a plain copy left the git hooks not executable. Fixed in v1.7.13.
+- **D138** — answers that meant "none" still left slots to fill. Fixed in v1.7.13.

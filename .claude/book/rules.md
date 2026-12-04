@@ -182,3 +182,6 @@ Where the project tracks its work in Jira (`[jira]` in `devtools/factory/factory
 Each skill's rules are in its own `SKILL.md`, which loads when the skill runs. Which documentation skill
 compares what: [the AI guide](../../AI-DEVELOPMENT-GUIDE.md#which-docs-skill). `/book:setup` verifies the
 Book and creates what is absent.
+
+- **A deploy runs only through `/book:deploy`, which the person types themselves — to DEV or QA, never
+  further.** Asked in plain words ("deploy to QA"), say so and stop; never deploy by hand over SSH.

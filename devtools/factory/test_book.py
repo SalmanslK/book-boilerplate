@@ -1101,6 +1101,21 @@ class InstalledSettings(unittest.TestCase):
         self.assertEqual(settings["code_rules"][0]["id"], "no-print")
 
 
+class ExecutableWithoutGit(unittest.TestCase):
+    """Book D137: a template copy that is no git checkout keeps no modes; its hooks must still be executable."""
+
+    def test_without_git_the_hooks_and_shell_scripts_are_executable(self):
+        repo = HERE.parents[1]
+        no_git = lambda *_args, **_kwargs: (128, "fatal: not a git repository")  # noqa: E731
+        config = {"book": {"name": "Acme", "slug": "acme", "env_prefix": "ACME", "stack": "none", "packs": []}}
+        params = dict(book.target_params(config), name="Acme")
+        found = book.executable_in_template(repo, book.load_manifest(), params, [], no_git)
+        self.assertIn(".githooks/pre-commit", found)
+        self.assertIn(".githooks/commit-msg", found)
+        self.assertIn("devtools/checks/ci-local.sh", found)
+        self.assertNotIn("devtools/factory/book.py", found)
+
+
 class ShippedImports(unittest.TestCase):
     """
     Book D125: init did not ship devtools/factory/deltas.py, which factory.py imports, so `book` failed with
@@ -1805,6 +1820,13 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(self.read("devtools/checks/tool.py"), "print('Acme tool, v1')\n", "kept, for a person")
         self.assertEqual(self.read(".claude/skills/s/SKILL.md"), "# Acme skill, v1, with our own step\n")
         self.assertTrue((self.target / "devtools/checks/new.py").is_file(), "a new file overwrites nothing")
+        # Book D136: the version and the lock stay, or the next run would take the kept files for the project's own.
+        self.assertEqual(tomllib.loads(self.read("devtools/factory/factory.toml"))["book_version"], "1.0.0")
+        self.assertIn("book_version stays 1.0.0 and the lock is not written", report)
+
+    def test_the_apply_message_says_which_files_are_left_unstaged(self):
+        # Book D135: "Updated N, created M (staged)" read as if the updated files were staged too.
+        self.assertIn("(left unstaged: review them with `git diff`, then stage them)", self.upgrade(apply=True))
 
     def test_a_rename_stub_is_offered_only_for_a_name_the_installed_version_had(self):
         stub = ("---\nname: {0}\ndescription: Renamed to /book:{0}, in the book plugin.\n"
