@@ -23,6 +23,7 @@ check.
 """
 from __future__ import annotations
 
+import fnmatch
 import re
 import subprocess
 import sys
@@ -46,7 +47,7 @@ BOOK_RULES = ".claude/book/"
 def instructions(root: Path = ROOT) -> list[str]:
     """Every tracked CLAUDE.md and the Book's rules files they import (.claude/book/), root first; the
     template's packs and core are not live rules."""
-    found = [rel for rel in git_lines(root, "ls-files")
+    found = [rel for rel in index(root)
              if (rel == "CLAUDE.md" or rel.endswith("/CLAUDE.md") or (rel.startswith(BOOK_RULES) and rel.endswith(".md")))
              and not rel.startswith(TEMPLATE)]
     return sorted(found, key=lambda rel: (rel != "CLAUDE.md", rel))
@@ -118,13 +119,47 @@ def git_lines(root: Path, *args: str) -> list[str]:
     return done.stdout.splitlines()
 
 
+_INDEX: dict[tuple[str, int, int], dict[str, str]] = {}
+_INDEX_FILE: dict[str, Path] = {}
+
+
+def index_file(root: Path) -> Path:
+    """git's index file for `root`, asked of git once per root (a worktree's or GIT_INDEX_FILE's included)."""
+    if str(root) not in _INDEX_FILE:
+        marker = Path(git_lines(root, "rev-parse", "--git-path", "index")[0])
+        _INDEX_FILE[str(root)] = marker if marker.is_absolute() else Path(root) / marker
+    return _INDEX_FILE[str(root)]
+
+
+def index(root: Path = ROOT) -> dict[str, str]:
+    """Every tracked path and its mode, from one `git ls-files -s`: the check asks about dozens of paths, and on
+    Windows each git start cost more than the rest of the check. Read again whenever git's index file changes."""
+    marker = index_file(root)
+    try:
+        stat = marker.stat()
+        key = (str(root), stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        key = (str(root), 0, 0)
+    if key not in _INDEX:
+        entries = {}
+        for line in git_lines(root, "ls-files", "-s"):
+            meta, _, rel = line.partition("\t")
+            entries[rel] = meta.split(" ", 1)[0]
+        _INDEX[key] = entries
+    return _INDEX[key]
+
+
 def tracked(pattern: str, root: Path = ROOT) -> list[str]:
-    return git_lines(root, "ls-files", pattern)
+    """The tracked paths a git pathspec names: a glob (`*` crosses `/`, as git's does), or a path and what is under it."""
+    paths = index(root)
+    if any(char in pattern for char in "*?["):
+        return sorted(rel for rel in paths if fnmatch.fnmatchcase(rel, pattern))
+    return sorted(rel for rel in paths if rel == pattern or rel.startswith(pattern.rstrip("/") + "/"))
 
 
 def executable(rel: str, root: Path = ROOT) -> bool:
     """Committed with the executable bit: off Windows, git runs a hook only then."""
-    return any(line.startswith("100755 ") for line in git_lines(root, "ls-files", "-s", "--", rel))
+    return index(root).get(rel) == "100755"
 
 
 def live(text: str) -> str:

@@ -7,7 +7,7 @@
 # Bump `version` (semver, the same as factory.toml's book_version) with any change here, in
 # skeletons/ or in packs/; a copied Book carries the version it came from.
 
-version = "1.7.10"
+version = "1.7.11"
 
 # The guard hook's matcher must cover every tool it judges (N2).
 guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Read",
@@ -21,7 +21,9 @@ guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShe
 plugin = "book@book-plugins"
 # The oldest book plugin release this template's files work with. A Book pins the plugin to a release tag in
 # .claude/settings.json (`ref`); `book verify` refuses an unpinned or older one, and `book upgrade` names it (Book D39).
-plugin_min = "0.8.0"
+# 1.0.9: the skills run the Book's own devtools/skills/ scripts (1.0.0), /book:sync-threads exists (1.0.6), and
+# book:reviewer is the one agent the AI guide names (1.0.9).
+plugin_min = "1.0.9"
 skills = []
 
 # P folders: kept in git even when empty (N19), created with a .gitkeep by init.
@@ -62,6 +64,7 @@ book = [
   "devtools/checks/check-protected-paths.py", "devtools/checks/check-private-data.py",
   "devtools/checks/check-commit-msg.py", "devtools/checks/check-code-rules.py", "devtools/checks/check-skills.py",
   "devtools/checks/task-evidence.py", "devtools/checks/test-trend.py", "devtools/checks/ledger_ids.py", "devtools/checks/requirements_register.py", "devtools/checks/run-self-tests.py",
+  "devtools/checks/run-checks.py",
   "devtools/checks/test_checks.py", "devtools/checks/ci-local.sh",
   # the book plugin's skill scripts: from plugin 1.0.0 the plugin ships none, and its skills run these
   "devtools/skills/*.py", "devtools/skills/*.ps1",

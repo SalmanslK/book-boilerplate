@@ -149,3 +149,7 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D118** — `book init --target`, run from a downloaded template as `/book:setup` does, reported a new Book NOT READY: N18 could not check the new repository's private settings from the template's copy. Fixed in v1.7.5.
 - **D119** — the bitbucket pack's pipeline ran the skill scripts' self-tests where PowerShell is not, so the Drive publisher's tests skipped and the step still passed. Fixed in v1.7.5.
 - **D120** — the skill scripts' self-tests failed now and then on Windows: a script they ran wrote a `__pycache__` into the test's temporary folder, and its cleanup raced a scanner holding it (WinError 145). Fixed in v1.7.6.
+- **D121** — a book plugin release could install a Book that pins an older plugin. Fixed in v1.7.11.
+- **D122** — the template's `plugin_min` lagged the plugin its files call. Fixed in v1.7.11.
+- **D123** — the guard's hook tested Python on every call, skipped `py -3`, and let a failed guard run through. Fixed in v1.7.11.
+- **D124** — the shared settings switched off another plugin in every project. Fixed in v1.7.11.

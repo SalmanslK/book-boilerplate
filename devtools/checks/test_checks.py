@@ -796,7 +796,8 @@ class HooksWithoutPythonTests(RepoTestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         calls = [call.replace("\\", "/") for call in self.py_calls()]
         self.assertEqual(calls[0], "-3 -c pass")
-        self.assertTrue(any(call.startswith("-3 ") and call.endswith("/devtools/checks/check-private-data.py --staged")
+        self.assertTrue(any(call.startswith("-3 ") and "/devtools/checks/run-checks.py " in call
+                            and "-- check-private-data.py --staged --" in call
                             for call in calls), calls)
         # The AI files a commit changes are named, however they were written.
         self.assertTrue(any(call.startswith("-3 ") and call.endswith("/devtools/book.py ai-files --staged")
@@ -855,6 +856,52 @@ class HooksWithoutPythonTests(RepoTestCase):
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("no working Python", done.stderr)
         self.assertIn("tried python3, python and py -3", done.stderr)
+
+
+class RunChecksTests(unittest.TestCase):
+    """run-checks.py: the pre-commit hook's checks in one Python process, in order, stopping at the first failure."""
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        shutil.copy(HERE / "run-checks.py", self.folder / "run-checks.py")
+        log = (self.folder / "log.txt").as_posix()
+        for name, code in (("ok-a.py", 0), ("ok-b.py", "None"), ("fails.py", 3), ("says.py", '"a reason"')):
+            (self.folder / name).write_text(
+                "import sys\n"
+                f"open({log!r}, 'a').write(__name__ + ' {name} ' + ' '.join(sys.argv[1:]) + '\\n')\n"
+                f"raise SystemExit({code})\n", encoding="utf-8")
+
+    def run_checks(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(self.folder / "run-checks.py"), *args], capture_output=True,
+                              text=True, encoding="utf-8")
+
+    def log(self) -> list[str]:
+        path = self.folder / "log.txt"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def test_each_check_runs_as_main_with_its_own_arguments(self):
+        done = self.run_checks("ok-a.py", "--staged", "--", "ok-b.py", "--check")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.log(), ["__main__ ok-a.py --staged", "__main__ ok-b.py --check"])
+
+    def test_the_first_failure_stops_the_run_with_its_status(self):
+        done = self.run_checks("ok-a.py", "--", "fails.py", "--", "ok-b.py")
+        self.assertEqual(done.returncode, 3)
+        self.assertEqual(self.log(), ["__main__ ok-a.py ", "__main__ fails.py "])
+
+    def test_a_message_exit_fails_and_is_said(self):
+        done = self.run_checks("says.py")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("a reason", done.stderr)
+
+    def test_a_check_that_is_not_beside_it_is_refused(self):
+        for name in ("missing.py", "../run-checks.py"):
+            with self.subTest(name):
+                self.assertEqual(self.run_checks(name).returncode, 2)
+
+    def test_nothing_named_is_a_usage_error(self):
+        self.assertEqual(self.run_checks().returncode, 2)
 
 
 # ---------------------------------------------------------------- check-appsettings-secrets

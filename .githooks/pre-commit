@@ -37,23 +37,20 @@ for py in python3 python "py -3"; do
         if [ -f "$checks/gen-database-erd.py" ] && printf '%s\n' "$staged" | grep -qE '^(src/[^/]*\.Persistence/|docs/database-erd\.md|devtools/checks/gen-database-erd)'; then
             $py "$checks/gen-database-erd.py" --check
         fi
-        # The book's own rules: links resolve, every document has an owner, history in the archive,
-        # each D and Q id defined once.
-        $py "$checks/check-book.py"
-        # Every skill and agent loads: frontmatter, name, description length, a What next section.
-        $py "$checks/check-skills.py"
-        # Nothing personal or secret in what this commit adds: no credential, no home-folder path, and
-        # not the committer's own email or machine name (CLAUDE.md, Private settings).
-        $py "$checks/check-private-data.py" --staged
-        # No read-only file (the requirements snapshots) or applied file changed: [guard] in factory.toml.
-        $py "$checks/check-protected-paths.py" --staged
-        # The lines this commit adds break none of the stack's code rules ([[code_rules]] in factory.toml;
-        # none in a stack-free Book, so it passes at once).
-        $py "$checks/check-code-rules.py" --staged
-        # docs/project.md's task tables match the plans they are generated from.
-        $py "$checks/gen-task-rollup.py" --check
-        # Every rule marked [enforced] still names a test or check that exists and runs.
-        $py "$checks/check-rules.py" --check
+        # The Book's checks, in one Python process (run-checks.py; starting Python once per check cost seconds
+        # on Windows), stopping at the first that fails:
+        # - check-book.py: links resolve, every document has an owner, history in the archive, each D and Q id
+        #   defined once;
+        # - check-skills.py: every skill and agent loads (frontmatter, name, description length, a What next);
+        # - check-private-data.py: nothing personal or secret in what this commit adds - no credential, no
+        #   home-folder path, not the committer's own email or machine name (CLAUDE.md, Private settings);
+        # - check-protected-paths.py: no read-only file (the requirements snapshots) or applied file changed;
+        # - check-code-rules.py: the lines this commit adds break none of the stack's code rules;
+        # - gen-task-rollup.py: docs/project.md's task tables match the plans they are generated from;
+        # - check-rules.py: every rule marked [enforced] still names a test or check that exists and runs.
+        $py "$checks/run-checks.py" check-book.py -- check-skills.py -- check-private-data.py --staged \
+            -- check-protected-paths.py --staged -- check-code-rules.py --staged -- gen-task-rollup.py --check \
+            -- check-rules.py --check
         # The dotnet pack: no integration test this commit stages builds its own host or database
         # outside the allow-list. A stale allow-list entry is CI's and ci-local.sh's full run to find.
         if [ -f "$checks/check-test-setup.py" ]; then

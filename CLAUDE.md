@@ -53,6 +53,7 @@ them, and are not rules here.
 | The Book's front page: the reading order of the owner documents | `docs/README.md` |
 | The pointer other AI tools read first | `AGENTS.md` |
 | How to install and use the boilerplate | `README.md` |
+| What a person does by hand when taking each release | `UPGRADE-NOTES.md` |
 | The tooling — checks, the Book CLI, the guard, the template and its packs; the enforced-rules table | `devtools/README.md` |
 
 ## Coding principles (every stack)

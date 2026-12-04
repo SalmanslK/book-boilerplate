@@ -1912,6 +1912,42 @@ class GateMarkerTests(unittest.TestCase):
         self.assertIn(marker, rules(file_call("Write", ".git/factory-review-verdict", content="READY abc")))
 
 
+class FindRootTests(unittest.TestCase):
+    """The repository's top folder, found without starting git: the guard runs on every tool call."""
+
+    def setUp(self):
+        self.top = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.top, ignore_errors=True)
+        self.nested = os.path.join(self.top, "src", "deep")
+        os.makedirs(self.nested)
+
+    def find(self, cwd: str) -> str:
+        with mock.patch.dict(os.environ, {"GIT_DIR": "", "GIT_WORK_TREE": ""}), \
+                mock.patch.object(guard.subprocess, "run", side_effect=AssertionError("git started")):
+            return guard.find_root({"cwd": cwd})
+
+    def test_a_git_folder_marks_the_top(self):
+        os.mkdir(os.path.join(self.top, ".git"))
+        self.assertEqual(self.find(self.nested), os.path.normpath(self.top))
+
+    def test_a_git_file_marks_a_worktree_top(self):
+        with open(os.path.join(self.top, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: elsewhere\n")
+        self.assertEqual(self.find(self.nested), os.path.normpath(self.top))
+
+    def test_outside_any_repository_it_is_the_cwd(self):
+        # No `.git` anywhere up the path, whatever folder the temporary one sits in.
+        with mock.patch.object(guard.os.path, "exists", return_value=False):
+            self.assertEqual(self.find(self.nested), os.path.normpath(self.nested))
+
+    def test_where_git_s_environment_moves_the_repository_git_answers(self):
+        done = subprocess.CompletedProcess([], 0, stdout=self.top + "\n", stderr="")
+        with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(self.top, "x.git")}), \
+                mock.patch.object(guard.subprocess, "run", return_value=done) as run:
+            self.assertEqual(guard.find_root({"cwd": self.nested}), os.path.normpath(self.top))
+        run.assert_called_once()
+
+
 class FindDeleteReasonTests(unittest.TestCase):
     def test_a_plain_name_is_judged_as_the_tracked_files_it_is(self):
         # It was refused as a "snapshot of a client document": the reason must be the rule the file meets.
@@ -2700,6 +2736,88 @@ class MergedSettings(unittest.TestCase):
         guard.rules()
         self.assertNotIn(guard.factory_deploy_target("python", ["devtools/book.py", "deploy", "--env", "UAT"]),
                          (None, "DEV", "QA"))
+
+
+class GuardLauncherTests(unittest.TestCase):
+    """
+    This repository's own .claude/settings.json (the copy every Book gets): its hook command finds a working Python
+    without a probe run per call, hands the call to the guard, and refuses when no Python can run it - a stub
+    that only offers to install Python (Windows' python3, exit 9009) or one that fails is passed over.
+    """
+    SETTINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".claude", "settings.json")
+
+    def setUp(self):
+        sh = shutil.which("sh")
+        if sh is None:
+            done = subprocess.run(["git", "--exec-path"], capture_output=True, text=True)
+            for root in __import__("pathlib").Path(done.stdout.strip()).parents if done.returncode == 0 else []:
+                for candidate in (root / "bin" / "sh.exe", root / "usr" / "bin" / "sh.exe"):
+                    if candidate.is_file() and sh is None:
+                        sh = str(candidate)
+        if sh is None:
+            self.fail("no sh on PATH or beside git to run the hook command with")
+        self.sh = sh
+        with open(self.SETTINGS, encoding="utf-8") as handle:
+            self.command = json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.bin = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.bin, ignore_errors=True)
+        # A project whose guard file exists: the stub Pythons below stand in for running it.
+        self.project = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+        os.makedirs(os.path.join(self.project, "devtools", "factory", "hooks"))
+        open(os.path.join(self.project, "devtools", "factory", "hooks", "guard.py"), "w").close()
+        self.guard_path = self.project.replace("\\", "/") + "/devtools/factory/hooks/guard.py"
+
+    def stub(self, name: str, body: str) -> None:
+        path = os.path.join(self.bin, name)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+
+    def run_hook(self, project: str | None = None) -> subprocess.CompletedProcess:
+        env = {**os.environ, "PATH": self.bin + os.pathsep + os.environ.get("PATH", ""),
+               "CLAUDE_PROJECT_DIR": (project or self.project).replace("\\", "/")}
+        return subprocess.run([self.sh, "-c", self.command], input='{"tool_name":"Read"}', env=env,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def test_it_runs_the_first_python_that_works_with_the_call_on_its_input(self):
+        self.stub("python3", "exit 9009")
+        self.stub("python", 'echo "guard $1 got $(cat)"')
+        self.stub("py", "exit 1")
+        done = self.run_hook()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout, f'guard {self.guard_path} got {{"tool_name":"Read"}}')
+
+    def test_a_project_without_the_guard_file_refuses_without_running_python(self):
+        # Python would exit 2 on a missing script, which the hook would pass on as if the guard had blocked.
+        self.stub("python3", 'echo ran > "' + self.bin.replace("\\", "/") + '/ran"; exit 2')
+        empty = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, empty, ignore_errors=True)
+        done = self.run_hook(empty)
+        decision = json.loads(done.stdout)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("guard.py is not in this project", decision["permissionDecisionReason"])
+        self.assertFalse(os.path.exists(os.path.join(self.bin, "ran")))
+
+    def test_a_block_passes_through(self):
+        self.stub("python3", 'cat >/dev/null; echo blocked >&2; exit 2')
+        done = self.run_hook()
+        self.assertEqual(done.returncode, 2)
+
+    def test_the_py_launcher_is_tried_last(self):
+        for name in ("python3", "python"):
+            self.stub(name, "exit 1")
+        self.stub("py", '[ "$1" = -3 ] || exit 9; echo "launcher $(cat)"')
+        done = self.run_hook()
+        self.assertEqual(done.stdout, 'launcher {"tool_name":"Read"}')
+
+    def test_no_working_python_refuses_the_call(self):
+        for name in ("python3", "python", "py"):
+            self.stub(name, "exit 1")
+        done = self.run_hook()
+        decision = json.loads(done.stdout)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("no working Python", decision["permissionDecisionReason"])
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ branches, `[guard]`, `[commands]`, `[ai_files]`, the tracker. No tool carries a 
 | Script | What it does | Runs |
 |---|---|---|
 | `check-book.py` | The Book's shape: every doc has an owner row (the imported owner tables too), no history inside a current statement, ids defined once, size warnings; the defect ledger's Status words, found dates, and Type and Source (`[book] type_source_from`) | pre-commit, local CI |
+| `run-checks.py` | Runs several checks in one Python process, in order, stopping at the first failure: how pre-commit runs the Book's checks without starting Python once per check | pre-commit |
 | `check-rules.py` | Every *[enforced]* marker names an enforcer that exists, and the table below is current (`--write` rewrites it) | pre-commit, local CI |
 | `gen-task-rollup.py` | Writes `docs/project.md`'s *Task progress*, *Open tasks* and *Delivery pace* from each plan's Tasks; `--check` fails when stale | pre-commit, local CI |
 | `check-protected-paths.py` | Refuses a change to an existing `requirements/` snapshot or a generated document (`[guard]`) | pre-commit (`--staged`), local CI |

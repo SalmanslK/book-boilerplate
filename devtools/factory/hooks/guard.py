@@ -4498,7 +4498,22 @@ def log(root: str, payload: dict, findings: list[Finding], mode: str,
 
 
 def find_root(payload: dict) -> str:
+    """
+    The repository's top folder: the nearest folder up from the call's cwd that holds `.git` (a folder, or the file
+    a worktree or submodule has). The guard runs on every call, and starting git for this cost more than the rest
+    of a read's judgement on Windows; git answers only where its environment moves the repository (GIT_DIR). The
+    path keeps the form of the cwd (no junction or subst drive resolved), as the tool paths the guard compares do.
+    """
     start = payload.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    if not (os.environ.get("GIT_DIR") or os.environ.get("GIT_WORK_TREE")):
+        here = os.path.abspath(start)
+        while True:
+            if os.path.exists(os.path.join(here, ".git")):
+                return os.path.normpath(here)
+            parent = os.path.dirname(here)
+            if parent == here:
+                return os.path.normpath(start)
+            here = parent
     try:
         done = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start,
                               capture_output=True, text=True, timeout=10)

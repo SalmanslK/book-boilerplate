@@ -1,0 +1,123 @@
+# Upgrade notes
+
+What a person does by hand when taking a release; the fixes themselves are in
+[`docs/defects.md`](docs/defects.md#fixed).
+
+**1.7.11** (book plugin v1.0.14): `plugin_min` rises to 1.0.9, the oldest plugin whose skills run this template's
+scripts. The guard's hook no longer runs Python once just to test it, tries `py -3` too, and refuses a call when no
+Python can run the guard, or when the guard file is missing; the guard finds the repository without starting git; pre-commit runs the Book's checks
+in one Python process (`devtools/checks/run-checks.py`, new); `check-rules.py` reads git's file list once. The
+shared settings no longer switch off another plugin (`superpowers`): a person who has it on in their own
+settings now has it on in the project too, and turns it off for themselves in `.claude/settings.local.json`
+(`"enabledPlugins": {"superpowers@superpowers-marketplace": false}`) if they want it off. A 1.7 project upgrades with
+`book upgrade --apply`; a project whose `.claude/settings.json` or `.githooks/pre-commit` it changed itself merges
+the template's new hook command and check lines by hand.
+
+**1.7.10** (book plugin v1.0.12): skill fixes only (the plugin) and one script help line. A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.7.9** (book plugin v1.0.11): the guard no longer misreads a move or rename of a protected path; the Drive publisher accepts a guide whose title holds a slash; `sync-plan` reads a last-sync line naming any base branch; `task-evidence.py` reads GitHub merge commits; and `requirements reconcile` counts only commits that say `applies delta <stamp>`. A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.7.8** (book plugin v1.0.10): requirements deltas (`book requirements delta`, `reconcile`, a base-aware `sync-plan`, and a capture day under `[requirements.sources]`). A 1.7 project upgrades with `book upgrade --apply`; set `capture_day` in `factory.toml` if Friday is not the weekly capture day.
+
+**1.7.7** (book plugin v1.0.9): the plugin ships one agent, `book:reviewer`. The `book:tester` agent is retired: the Book's self-tests already run in local CI, and it was the plugin's only part that could edit files. Plugin v1.0.7 to v1.0.9 also reword a few lines the plugin directory's check misread as reading a credential. A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.7.6** (book plugin v1.0.6): one fix (D120) and a new skill. The skill scripts' self-tests no longer fail now and then on Windows when an antivirus or indexer holds a `__pycache__` their cleanup removes. Plugin v1.0.6 adds `/book:sync-threads`, which brings the FSD's comment threads in line with the open and resolved questions, each change only after the person approves. A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.7.5** (book plugin v1.0.5): two fixes (D118, D119). A Book set up by `/book:setup` from a downloaded release is no longer NOT READY at its first verify: `book init --target` and `verify --target` read the target repository's own private settings (names only), so N18 judges them instead of "could not check". The bitbucket pack's pipeline runs the skill scripts' self-tests in a step of their own, on PowerShell's Alpine image, and fails on a skip, so the Drive publisher's tests run there too. A 1.7 project upgrades with `book upgrade --apply`; where its `bitbucket-pipelines.yml` is its own, move the `devtools/skills` line into the new `skills-self-test` step as the template has it.
+
+**1.7.4** (book plugin v1.0.4): four fixes (D114-D117). The guard, the checks and the skill scripts no longer read a failure as a pass (D115-D117); `book config` exits 3 for a key nothing sets; `book upgrade --apply` names a file settled by hand that the drift check will report. The shared `.claude/settings.json` approves no command. From 1.7.0 it approved the read-only commands the plugin's skills run, for every session; each release's reviews still found one that could write a file or move a branch (`git branch --list --no-list -D`, `book review-scope --range=--output=<file>`). Now each command a skill runs asks, and each person may allow the ones they trust for themselves. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, delete its `permissions` block.
+
+**1.7.3** (book plugin v1.0.3): one fix (D113). The 1.7.2 approvals still let a session run a program or write elsewhere without asking (`git grep -rO<program>`, `git fetch origin +dev:main`, `dotnet build -p:OutputPath=…`), because a list of a command's dangerous flags is never complete. Such a command is now approved in its exact forms only, or not at all: `git grep`, `dotnet build` and `dotnet test` ask, `git fetch` is approved as `git fetch origin`, the self-tests by their four folders, and the plugin's skills search with the Grep tool. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is.
+
+**1.7.2** (book plugin v1.0.2): one fix (D112). The shared approvals in `.claude/settings.json` let a session write a file or run a program without asking: `git diff`, `git log` and `git show` with `--output`, `git fetch --upload-pack`, `git grep -O`, `defects classify --apply`, `pdftotext` to a file. Open rules now end at a word (`git diff *`), the commands that may write are exact, and `ask` rules hold the flags that write or run a program; `devtools/skills/test_skill_permissions.py` matches commands against the rules as Claude Code does. `book verify`'s Drive folder check (N17) reads the guide publisher in `devtools/skills/`. A 1.7 project upgrades with `book upgrade --apply`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is.
+
+**1.7.1** (book plugin v1.0.1): one fix (D111). A new Book's self-tests failed, so `book verify` could not say READY: three comments in `devtools/skills/` cited ids that a new project's ledger does not define. Plugin v1.0.1 installs this release and deletes its downloaded copy in a way that works on Windows. A 1.7.0 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.7.0** (book plugin v1.0.0): the skills' scripts move into the Book. The book plugin from 1.0.0 holds no script and pre-approves nothing beyond reading files; its eight scripts (`next_id.py`, `guides_check.py`, `permission_map.py`, the four FSD and ledger helpers and `Publish-FeGuidesToDrive.ps1`) are now `devtools/skills/`, with their self-tests, run by `[commands] self_tests` and the local CI like the others. `.claude/settings.json` gains `permissions.allow`: the read-only commands the skills run (`git log`, `git diff`, the Book's reports and checks), so a skill does not stop to ask for them. It applies to every session, so it holds nothing that changes a file, a branch, a review verdict or anything outside the repository, and `devtools/skills/test_skill_permissions.py` keeps it so: those steps ask. A 1.6 project upgrades with `/book:upgrade`; where its `.claude/settings.json` differs from the template, take the `permissions` block as it is. `plugin_min` stays 0.8.0, and plugin 0.9.0 still works with this Book.
+
+**1.6.8** (book plugin v0.9.0): the pin moves to v0.9.0, the plugin release that works on any codebase. Its `/book:setup` fetches this release into a repository that has no Book and installs it there; in a repository without a Book every other skill offers `/book:setup` instead of failing. `plugin_min` stays 0.8.0: nothing in the Book needs the new plugin. One fix (D110): before a new repository's first push, `book verify` takes the protected-paths check as N/A, not COULD NOT CHECK, so a new Book can be READY. A 1.6.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.6.7** (book plugin v0.8.0, unchanged): two fixes for a new Book. `book verify` takes the requirements register (`docs/requirements/<module>.md`) as the record of the requirements, where it asked a 1.6 Book for the retired matrix and so never said READY (D108). A new repository can make its first commit with the hooks on: before the first push the protected-paths check has no base to compare and says so, where it refused (D109). A 1.6.6 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.6.6** (book plugin v0.8.0, unchanged): one fix. `book sync-plan` left `docs/archive/` in its delta set, so a closed defect or an answered question made the sync re-read history; it now leaves the archive out and says so. A 1.6.5 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.6.5** (book plugin v0.8.0): two fixes and a rule. `book impact --block` reads the requirements register in a 1.6 Book, where it read the retired traceability matrix and called a built module unbuilt (D106), and `book impact` ties requirement ids from the register's Tests cells; `book review-scope` gives a reason when nothing changed (D107). The Book's rules say Claude never creates, edits or moves an issue in a work tracker; it suggests one. The plugin's 0.8.0 skills close a fixed defect with `/book:raise close`, plan a module's tests with `/book:fact-check before-build`, write the register, read the base branch from `base_ref`, and suggest tickets in `/book:progress`. The pin and `plugin_min` move to v0.8.0. A 1.6.4 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.6.4** (book plugin v0.7.1): the plugin's `/book:publish-guides` skips `_template.md`; without it the dry run failed with "Illegal characters in path" because the template's title has `<` and `>`. The pin and `plugin_min` move to v0.7.1. A 1.6.3 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.6.3** (book plugin v0.7.0, unchanged): one fix. A second self-test copied into every project built a fresh Book from the project's own plan template, so it failed in a project whose copy differs; it now runs only in the Book's own repository. A 1.6.2 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.6.2** (book plugin v0.7.0, unchanged): one fix. A self-test copied into every project scanned the project's own
+docs and README for project names, so it failed in every real project; it now scans them only in the Book's own repository
+and the shipped template everywhere. A 1.6.1 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
+**1.6.1** (book plugin v0.7.0, unchanged): fixes only. N7 no longer asks for a file `[book] skip_skeletons` or
+`[book] declined` leaves out. The dotnet rules and review checklists point Compose placeholders to
+`[deploy.compose_placeholders]`, name no other project's types, and no longer link to a document only another pack
+creates (a dotnet Book without the deploy or fe-guides pack failed check-book on it). A project that declines
+`check-test-setup.py` in `[book] declined` can commit again: the pre-commit hook and the local CI run print
+"declined" and go on, the Bitbucket pipeline step prints "check-test-setup.py is not in this project (declined),
+skipped." and goes on, and `check-rules.py` counts its two rules as declined; the upgrade report then asks for one
+step, `python devtools/checks/check-rules.py --write`, committed. A 1.6.0 project upgrades with
+`book upgrade --apply`; apart from that step nothing is done by hand.
+
+**1.6.0** (book plugin v0.7.0):
+
+- **Read the report first.** From 1.5 the upgrade adds a section, *The 1.6 move*: each `CLAUDE.md` loses the
+  blocks that are the Book's (they now load from `.claude/book/` by an `@` import) and keeps the rest under
+  *This project's own rules*; `factory.toml` loses each key equal to the Book's defaults (`book config --json`
+  prints the merged view, which the move never changes). `--apply` writes both. Read what each `CLAUDE.md`
+  keeps: a block that says a Book rule in other words stays, and is yours to delete.
+- **CONFIRM items**, each named in the report: a list that holds the Book's default and more (move the more to
+  `[extend.<table>]` to keep the Book's later additions); run `/book:check-sources` once to give each open
+  question its **State**; run `book defects classify` (then `--apply`) to give each open defect its **Type**
+  and **Source**; run `python devtools/checks/check-rules.py --write`; and, for each file in
+  `[book] drift_accepted` (every Book file the project had changed), move the change to a setting or its
+  `CLAUDE.md`, or `[book] declined`, then take the entry out.
+- **The drift check.** `devtools/factory/book-files.lock` records the Book's files as the upgrade wrote them;
+  check-book fails a commit that changes one (`[book] drift_accepted` makes it a warning, with a reason).
+- **Move the plugin pin** to `ref = "v1.0.4"` where the upgrade did not (verify N16 says so).
+- **A pack's optional document** the project does not keep: `[book] skip_skeletons = ["docs/ui-standard.md"]`,
+  and neither verify nor the upgrade asks for it again.
+- **While a CONFLICT is left** `book_version` stays 1.5.x (`[book] pending_merge`, as in 1.5.1): the move is
+  written on the first `--apply` and not repeated on the next. Keep `[book] pending_merge_for` while you take
+  files off the list.
+- **`SPLIT` files are yours now, never to delete:** a dotnet Book's `src/CLAUDE.md` and its nested ones import
+  the stack's rules from `.claude/book/dotnet/`.
+- **Defaults that come back:** on the run that splits `factory.toml`, the report names each setting and code
+  rule the installed release wrote that the project had removed, which the defaults now give again. Set a
+  setting again in `factory.toml`; switch a code rule off with `[[code_rules]]`, its `id` and `enabled = false`.
+  A settings comment that is not the template's is kept, and named.
+- **The defaults files are needed:** a 1.6 Book whose `book-defaults*.toml` is missing has unreadable settings
+  (the guard refuses every call, naming the file, which a person restores; check-book names it too), never an
+  emptied guard. `[book] declined` can never name a defaults file or a `.claude/book/` file.
+- **The requirements register:** a Book with an old audit (`docs/Audit/spec-traceability.md`) converts it once
+  with `python devtools/book.py requirements import` (report first, then `--apply`); the report keeps naming
+  it until then. The import keeps every id and every audit cell (a column the register has no place for, and a
+  table with no ID column, go to `docs/requirements/evidence/`), fails if a cell is lost or a link breaks, and
+  names in CONFIRM lines what a person decides: an id held twice, and a dated pass section to merge into its
+  modules by hand. The register (`docs/requirements/<module>.md`) is then checked at every commit;
+  `.claude/book/docs.md`, *Requirements register*, has its rules.
+- **`book config --json`** with no key prints the whole merged settings.
+
+**1.5.1** (book plugin v0.6.1):
+
+- **Move the plugin pin**: upgrade updates `.claude/settings.json` to `ref = "v0.6.1"` where the project has not
+  changed it. Installing the plugin (`claude plugin install book@book-plugins --scope project`) writes that file
+  back with its keys in another order and nothing else changed: harmless, revert it with
+  `git checkout .claude/settings.json`.
+- **Requirements read-me files**: a `requirements/` read-me that is still its skeleton, but for its LINKS and
+  *Last checked* lines, is offered BEHIND with its old skill names renamed (`/requirements-check` becomes
+  `/book:check-sources`), and `--apply` writes it. A read-me the project wrote its own text into is named in a
+  CONFIRM note, line by line: rename those names by hand in the upgrade's pull request (a read-me may be edited
+  in place; check-sources' capture step is still Phase 4, Capture).
+- **The fe-guides pack**: `docs/fe-integration-guides/_template.md` arrives NEW. A missing
+  `docs/ui-standard.md` is named in a MISSING note with its skeleton: start it from that skeleton and fill it,
+  since `book verify` now asks for it.
+- **Your own copies of the skeletons**: the `factory.toml` header ("Read by devtools/book.py") and the AI
+  guide's note on the settings rewrite changed in the template; a project's copies are its own, so carry them
+  over by hand if you want them. The Cursor rule and `AGENTS.md` are the template's, and upgrade updates them.
+- **A conflict left by `--apply`** keeps `book_version` at 1.5.0 and is listed in `[book] pending_merge`:
+  carry the template's change over (the report's diff), take the file off the list, and run `--apply` again.
+- **An open question headed with `**Recommendation:**`** where `[book] recommendation_heading` sets another
+  now fails check-book: rename the heading.
