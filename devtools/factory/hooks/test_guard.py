@@ -2075,6 +2075,59 @@ class McpAndMoreStoresTests(unittest.TestCase):
                 self.assertEqual(rules(shell_call(command)), set())
 
 
+class ReviewRestTests(unittest.TestCase):
+    """Book D140: the rest of the security review's guard findings."""
+
+    def test_python_code_that_reads_a_token_or_dumps_the_environment_is_refused(self):
+        for command in ('python -c "import bitbucket;print(bitbucket.token())"', 'python -c "import os;print(os.environ)"',
+                        "python3 -c \"import os;print(os.environ.get('JIRA_TOKEN'))\""):
+            with self.subTest(command):
+                self.assertIn(("private-settings", guard.DENY), rules(shell_call(command)))
+        self.assertEqual(rules(shell_call('python -c "print(1)"')), set())
+
+    def test_secret_files_by_name_are_private_and_their_templates_are_not(self):
+        self.assertIn(("private-settings", guard.DENY), rules(shell_call("cat .env")))
+        self.assertIn(("private-settings", guard.DENY), rules(shell_call("cat config/.env.local")))
+        self.assertEqual(rules(shell_call("cat .env.example")), set())
+
+    def test_powershell_built_names_and_splatted_git_are_refused(self):
+        for command in ('& ("gi"+"t") push origin HEAD:main', "& (gcm gi*) push", "git @a", "& $g push"):
+            with self.subTest(command):
+                self.assertIn(("hidden-command", guard.DENY), rules(shell_call(command, "PowerShell")))
+        for command in ("git status", ". ./script.ps1", '& "C:/tools/x.exe" --version', "git log --format=%an@%ae"):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command, "PowerShell")), set())
+
+    def test_an_existing_alias_is_judged_as_what_it_runs(self):
+        class AliasRepo(FakeRepo):
+            def git_alias(self, name, cwd=None):
+                return {"ship": "push origin HEAD:main", "run": "!sh -c 'x'", "st": "status"}.get(name)
+        self.assertIn(("push-protected-branch", guard.DENY), rules(shell_call("git ship"), AliasRepo()))
+        self.assertIn(("hidden-command", guard.DENY), rules(shell_call("git run"), AliasRepo()))
+        self.assertEqual(rules(shell_call("git st"), AliasRepo()), set())
+
+    def test_a_link_made_inside_the_project_asks(self):
+        for command, tool in (("ln -s /tmp/x requirements/fsd/new.md", "Bash"), ("ln -s /tmp/x notes-link", "Bash"),
+                              ("New-Item -ItemType SymbolicLink -Path requirements/x -Target C:/tmp", "PowerShell"),
+                              ("mklink /j docs/x C:/tmp", "Bash")):
+            with self.subTest(command):
+                self.assertIn(("unnamed-write", guard.ASK), rules(shell_call(command, tool)))
+        for command in ("ln a b", "ln -s /tmp/x /tmp/y"):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command)), set())
+
+    def test_a_stash_pop_is_judged_by_the_files_it_writes_back(self):
+        class StashRepo(FakeRepo):
+            def __init__(self, files):
+                super().__init__()
+                self.files = files
+
+            def stash_files(self, ref):
+                return self.files
+        self.assertIn(("read-only", guard.DENY), rules(shell_call("git stash pop"), StashRepo([FSD])))
+        self.assertEqual(rules(shell_call("git stash pop"), StashRepo(["src/a.py"])), set())
+
+
 class OtherPushFormTests(unittest.TestCase):
     """Book D130: pushes the guard did not recognise."""
 

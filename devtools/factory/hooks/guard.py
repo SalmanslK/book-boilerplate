@@ -237,6 +237,16 @@ PRIVATE_MARKERS = (".git-credentials", "rclone.conf", ".netrc", ".credentials.js
                    "id_rsa", "id_ecdsa", "id_ed25519", "/.ssh/", "/.aws/", "/gcloud/", "/.docker/config.json",
                    # GitHub CLI, PostgreSQL, npm and Kubernetes tokens (Book D134).
                    "/.config/gh/hosts.yml", "/gh/hosts.yml", ".pgpass", "pgpass.conf", "/.npmrc", "/.kube/config")
+# Files that hold a project's secrets by convention, named exactly (`.env.example` is a template, not one): Book D140.
+SECRET_FILE_NAMES = frozenset({".env", ".env.local", ".env.development", ".env.production", ".env.staging",
+                               ".env.development.local", ".env.production.local"})
+# Python code that reads the Book's credential tools' tokens or dumps the environment (Book D140): `import
+# bitbucket; bitbucket.token()`, `print(os.environ)`.
+PYTHON_CREDENTIAL_CODE = re.compile(
+    r"\b(?:import|from)\s+(?:bitbucket|jira|drive)\b|\b(?:token|credential)\s*\(|"
+    r"os\.environ\b(?!\s*(?:\[|\.get\s*\())|environ\.copy\(|"
+    r"(?:environ\[|environ\.get\(|getenv\()\s*['\"][^'\"]*(?:PASSWORD|PASSWD|TOKEN|SECRET|"
+    r"CREDENTIAL|API_?KEY|PRIVATE_?KEY)", re.IGNORECASE)
 SECRET_VARIABLE = re.compile(r"(PASSWORD|PASSWD|TOKEN|SECRET|CREDENTIAL|API_?KEY|PRIVATE_?KEY)", re.IGNORECASE)
 PRINTERS = frozenset({"echo", "printf", "write-output", "write-host", "print", "out-host", "out-string"})
 # Commands that only test a variable: `test -n "$TOKEN"` is how a session checks a secret is set.
@@ -358,7 +368,7 @@ def is_private(path_or_token: str, cwd: str | None = None, dotglob: bool = True)
         if any(could_name(text, place, folder, dotglob) for place, folder in private_places()):
             return True
     return text.startswith(posixpath.dirname(mine) + "/") or any(m in text for m in private_markers()) \
-        or bool(PROC_ENVIRON.search(text))
+        or bool(PROC_ENVIRON.search(text)) or posixpath.basename(text.rstrip("/")) in SECRET_FILE_NAMES
 
 
 def search_root(path: str, cwd: str | None = None) -> str:
@@ -705,6 +715,12 @@ def private_shell_findings(argv: list[str], segment: list[str], cwd: str | None 
         return [private_finding("This command names")]
     if any(search_reaches_store(root, cwd) for root in recursive_search_roots(name, args)):
         return [private_finding(STORE_SEARCH)]
+    # Python given code on the command line that reads a credential tool's token or dumps the environment (Book D140).
+    if PYTHONS.match(name):
+        code = " ".join(args[index + 1] for index, arg in enumerate(args[:-1]) if arg == "-c")
+        code += " ".join(arg[2:] for arg in args if arg.startswith("-c") and len(arg) > 2)
+        if code and PYTHON_CREDENTIAL_CODE.search(code):
+            return [private_finding("This code reads")]
     git_sub = lowered[git_subcommand(args)] if name == "git" and git_subcommand(args) < len(args) else ""
     if (name == "rclone" and lowered[:1] == ["config"] and len(lowered) > 1 and lowered[1] in ("show", "dump", "file")) \
             or (name == "git" and ("credential" in lowered[:2] or git_sub == "credential"
@@ -817,6 +833,26 @@ OUTPUT_FLAG_WRITERS = {"sort": ("-o", "--output"), "shuf": ("-o", "--output")}
 EDITORS = frozenset({"vim", "vi", "nvim", "nano", "emacs", "ed", "ex", "pico", "micro"})
 
 
+def link_path(name: str, args: list[str]) -> str | None:
+    """The link a command makes: `ln -s <to> <link>`, `mklink [/d|/j] <link> <to>`, `New-Item -ItemType
+    SymbolicLink|Junction|HardLink -Path <link>`; None when it makes none."""
+    lowered = [arg.lower() for arg in args]
+    positional = [arg for arg in args if not arg.startswith(("-", "/"))]
+    symbolic = "--symbolic" in lowered or any(
+        arg.startswith("-") and not arg.startswith("--") and "s" in arg[1:] for arg in lowered)
+    if name == "ln" and symbolic:
+        paths = [arg for arg in args if not arg.startswith("-")]
+        return paths[-1] if len(paths) >= 2 else None
+    if name == "mklink":
+        return positional[0] if positional else None
+    if name in ("new-item", "ni") and any(kind in lowered for kind in ("symboliclink", "junction", "hardlink")):
+        for index, arg in enumerate(lowered[:-1]):
+            if arg in ("-path", "-p"):
+                return args[index + 1]
+        return positional[0] if positional else None
+    return None
+
+
 def option_values(args: list[str], flags: tuple[str, ...]) -> list[str]:
     """The values `args` give each of `flags`: `-o f`, `-of` and `--output=f` forms."""
     found = []
@@ -878,6 +914,20 @@ class Repo:
         except (OSError, subprocess.SubprocessError) as error:
             raise GitUnavailable(f"git did not answer ({type(error).__name__})") from error
         return done.stdout.strip() if done.returncode == 0 else None
+
+    def stash_files(self, ref: str) -> list[str] | None:
+        """The files a stash would write back, or None when git cannot say."""
+        try:
+            listed = self._git("stash", "show", "--include-untracked", "--name-only", ref)
+            if listed is None:
+                listed = self._git("stash", "show", "--name-only", ref)
+        except GitUnavailable:
+            return None
+        return None if listed is None else [line for line in listed.splitlines() if line.strip()]
+
+    def git_alias(self, name: str, cwd: str | None = None) -> str | None:
+        """What `git <name>` expands to when the person's git config makes it an alias, else None (Book D140)."""
+        return self._git("config", "--get", f"alias.{name}", cwd=cwd)
 
     def exists(self, rel: str) -> bool:
         return os.path.exists(os.path.join(self.root, rel))
@@ -2518,6 +2568,19 @@ OTHER_REPOSITORY_IN_ENV = re.compile(r"^(GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GI
                                      re.IGNORECASE)
 
 
+# git's own commands: only a name outside these can be an alias, so only it is looked up.
+GIT_BUILTINS = frozenset("""
+add am annotate apply archive bisect blame branch bundle cat-file check-attr check-ignore checkout cherry cherry-pick
+citool clean clone commit commit-graph commit-tree config count-objects credential describe diff diff-files diff-index
+diff-tree difftool fetch fetch-pack filter-branch for-each-ref format-patch fsck gc grep gui hash-object help http-push
+index-pack init instaweb interpret-trailers log ls-files ls-remote ls-tree maintenance merge merge-base merge-file
+merge-tree mergetool mktag mktree mv name-rev notes pack-objects prune pull push range-diff read-tree rebase reflog
+remote repack replace request-pull rerere reset restore rev-list rev-parse revert rm send-email send-pack shortlog
+show show-branch show-ref sparse-checkout stash status submodule switch symbolic-ref tag update-index update-ref
+verify-commit verify-tag version whatchanged worktree write-tree lfs
+""".split())
+
+
 def git_findings(args: list[str], cwd: str, repo: Repo) -> list[Finding]:
     index = git_subcommand(args)
     findings: list[Finding] = []
@@ -2528,6 +2591,22 @@ def git_findings(args: list[str], cwd: str, repo: Repo) -> list[Finding]:
         if arg == "-C" and position + 1 < index:
             cwd = change_dir(cwd, args[position + 1], repo)
     sub = args[index].lower() if index < len(args) else ""
+    # An alias already in the person's git config (`git ship` = `push origin HEAD:main`) is judged as what it runs
+    # (Book D140). Only a name git does not define itself is looked up, so an ordinary command starts no git.
+    if sub and sub not in GIT_BUILTINS and hasattr(repo, "git_alias"):
+        try:
+            expansion = repo.git_alias(sub, cwd if repo.knows(cwd) else None)
+        except GitUnavailable:
+            expansion = None
+        if expansion:
+            if expansion.startswith("!"):
+                return findings + [hidden(f"`git {sub}` is an alias that runs a shell command (`{expansion[:60]}`), "
+                                          "which the guard cannot read. Run the command itself.")]
+            try:
+                expanded = shlex.split(expansion)
+            except ValueError:
+                return findings + [hidden(f"`git {sub}` is an alias the guard cannot read.")]
+            return findings + git_findings(args[:index] + expanded + args[index + 1:], cwd, repo)
     # Lower-level pushes the guard does not read the destination of (Book D130).
     if sub in ("send-pack", "http-push"):
         findings.append(hidden(f"`git {sub}` pushes to a remote without `git push`, so the guard cannot read where it "
@@ -3006,6 +3085,11 @@ def git_restored_paths(sub: str, rest: list[str], cwd: str, repo: Repo) -> tuple
         verb = rest[0] if rest and not rest[0].startswith("-") else "push"
         if verb in ("list", "show", "drop", "clear", "create", "store", "branch"):
             return [], False
+        if verb in ("pop", "apply"):
+            # It writes back the files the stash holds, a protected one among them (Book D140): judged as those.
+            ref = next((arg for arg in rest[1:] if not arg.startswith("-")), "stash@{0}")
+            files = repo.stash_files(ref) if hasattr(repo, "stash_files") else None
+            return resolve(files, True) if files else ([], False)
         return resolve(after_dashes, False) if after_dashes else ([], False)
     # Whole-tree restores from a revision: `reset --hard|--merge|--keep <rev>`, `read-tree -u <rev>`, and
     # `checkout-index -a|-f`, which writes the index's copy (one `update-index --cacheinfo` may have changed).
@@ -4259,10 +4343,21 @@ def is_folder_target(landing: str, resolved: list[str], cwd: str, repo: Repo, so
     return False
 
 
+# The call (`&`) or dot (`.`) operator given a built name: a parenthesised expression or a variable (Book D140).
+POWERSHELL_BUILT_COMMAND = re.compile(r"(?:^|[;|{(\n]|&&|\|\|)\s*[&.]\s*[($]")
+# `git @name`: arguments splatted from a variable.
+POWERSHELL_SPLATTED_GIT = re.compile(r"(?:^|[\s;|{(&])git(?:\.exe)?\s+(?:\S+\s+)*@\w", re.IGNORECASE)
+
+
 def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: int = 0) -> list[Finding]:
     if len(command) > MAX_COMMAND:
         return [unparsed(f"The command is over {MAX_COMMAND // 1024} KB, longer than the guard reads within its "
                          "time limit.")]
+    # PowerShell runs a command whose name is built when it runs (`& ("gi"+"t") push`, `& (gcm gi*)`, `& $g`), and
+    # `git @args` splats arguments the guard cannot see (Book D140).
+    if powershell and (POWERSHELL_BUILT_COMMAND.search(command) or POWERSHELL_SPLATTED_GIT.search(command)):
+        return [hidden("PowerShell builds this command's name or arguments when it runs, so the guard cannot read "
+                       "what runs. Write the command and its arguments out.")]
     if depth > MAX_NESTING:
         return [unparsed("This nests commands deeper than the guard follows.")]
     if depth == 0 and (any(mark in command for mark in GUARD_MARKS) or "__guard_substitution_" in command):
@@ -4468,6 +4563,12 @@ def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: 
         destination = by_option or (positional[-1] if name in MOVERS and len(positional) > 1 else None)
         # Read from the raw words, so a quoted `>` redirects nothing and a single-quoted `$` expands nothing.
         targets = write_targets(name, raw_args)
+        # A link made inside the project sends later writes through it to wherever it points (Book D140).
+        link = link_path(name, args)
+        if link is not None and relative_to_root(link, here, repo.root) is not None:
+            findings.append(Finding("unnamed-write", ASK, "This makes a link inside the project; a write through "
+                                    "it lands where it points, which the guard cannot follow. A person "
+                                    "confirms it.", None))
         for raw_target in redirect_targets(raw) + targets:
             target = unmark(raw_target)
             whole = name in WHOLE_FOLDER_WRITERS and target in args and not (name in MOVERS and target == destination)

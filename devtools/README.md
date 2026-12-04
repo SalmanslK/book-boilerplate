@@ -127,7 +127,13 @@ write and shell command, and refuses what `[guard]` in `factory.toml` says never
 read-only or generated file, a push or commit to a protected branch, a deleted branch, a skipped hook,
 a secret or personal path in written content, reading a private settings file or a credential store. It
 asks before a write to the files that steer the AI. `guard-config.json` holds its mode (`enforce`).
-A refusal that is wrong is a guard bug: report it, never route around it.
+A refusal that is wrong is a guard bug: report it, never route around it. The session's hook runs it
+through `run_guard.py`, which keeps its compiled form between calls.
+
+**What it cannot see.** It judges each call as written, before it runs. A script the session wrote and
+then runs (`python fix.py`, `./x.sh`) does what is inside it, which the guard never reads; code given on
+the command line (`python -c`, `node -e`) asks a person. Server-side branch protection and the pull
+request's review stay the real backstop: the guard is a first line, not the last.
 
 ## `factory/book-template/` — the template and the packs
 
