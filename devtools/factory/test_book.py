@@ -1103,6 +1103,69 @@ class InstalledSettings(unittest.TestCase):
         self.assertEqual(settings["code_rules"][0]["id"], "no-print")
 
 
+class PinAndHost(unittest.TestCase):
+    """Book D141: an older pin than the release's own is named, and the owner checks follow the Git host."""
+
+    def settings(self, ref: str) -> str:
+        return json.dumps({"extraKnownMarketplaces": {"book-plugins": {"source": {"source": "github",
+                                                                                  "repo": "o/book-plugin", "ref": ref}}}})
+
+    def test_a_pin_older_than_the_release_s_own_is_named(self):
+        line = book.plugin_pin_line(self.settings("v1.0.12"), "book@book-plugins", "1.0.9", "1.0.17")
+        self.assertEqual(line.status, book.CONFIRM)
+        self.assertIn("v1.0.17", line.render())
+        self.assertEqual(book.plugin_pin_line(self.settings("v1.0.17"), "book@book-plugins", "1.0.9", "1.0.17").status,
+                         book.OK)
+
+    def test_this_repository_pins_the_release_its_manifest_names(self):
+        # About this repository's own configuration: the release steps move both together (RELEASING.md).
+        settings = json.loads((HERE.parents[1] / ".claude/settings.json").read_text(encoding="utf-8"))
+        ref = settings["extraKnownMarketplaces"]["book-plugins"]["source"]["ref"]
+        self.assertEqual(ref, "v" + book.load_manifest()["plugin_pin"])
+
+    def test_the_host_is_read_from_origin(self):
+        def ctx(url, code=0):
+            return SimpleNamespace(root=HERE, run=lambda *a, **k: (code, url))
+        self.assertTrue(book.on_bitbucket(ctx("https://bitbucket.org/team/app.git")))
+        self.assertFalse(book.on_bitbucket(ctx("https://github.com/o/r.git")))
+        self.assertIsNone(book.on_bitbucket(ctx("", 2)))
+
+
+class BrownfieldSettings(unittest.TestCase):
+    """Book D141: a kept .claude/settings.json gets a merged proposal beside it, the project's hooks kept."""
+
+    def test_the_proposal_keeps_the_projects_hooks_and_adds_the_books(self):
+        with tempfile.TemporaryDirectory() as folder:
+            existing = Path(folder) / "settings.json"
+            existing.write_text(json.dumps({"hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": []}],
+                                                      "PreToolUse": [{"matcher": "Bash", "hooks": ["mine"]}]},
+                                            "permissions": {"allow": ["Read"]}}), encoding="utf-8")
+            book_settings = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Edit|Bash", "hooks": ["guard"]}]},
+                                        "extraKnownMarketplaces": {"book-plugins": {"source": {"ref": "v1"}}},
+                                        "enabledPlugins": {"book@book-plugins": True}}).encode("utf-8")
+            line = book.settings_proposal(existing, book_settings)
+            merged = json.loads((Path(folder) / "settings.book-proposal.json").read_text(encoding="utf-8"))
+        self.assertEqual(line.status, book.CONFIRM)
+        self.assertEqual([e["hooks"] for e in merged["hooks"]["PreToolUse"]], [["guard"], ["mine"]])
+        self.assertIn("PostToolUse", merged["hooks"])
+        self.assertEqual(merged["permissions"], {"allow": ["Read"]})
+        self.assertTrue(merged["enabledPlugins"]["book@book-plugins"])
+
+
+class NoFsdYet(BookCase):
+    """Book D141: `fsd_link = "none"` leaves no FSD snapshot to ask for."""
+
+    def test_no_fsd_makes_the_snapshot_check_not_applicable(self):
+        self.assertIn(book.NO_FSD, book.fill_skeleton("FSD: {{fsd_link}}", dict(PARAMS, fsd_link="none")))
+        (self.root / "requirements/fsd").mkdir(parents=True, exist_ok=True)
+        for leftover in (self.root / "requirements/fsd").iterdir():
+            leftover.unlink()
+        (self.root / "requirements/read-me.txt").write_text(f"FSD (specification document): {book.NO_FSD}",
+                                                            encoding="utf-8")
+        statuses = {line.element: line.status for line in book.n14_snapshots(self.ctx())}
+        self.assertEqual(statuses["requirements/fsd/ snapshot names"], book.NA)
+
+
 class VerifySelfTests(BookCase):
     """Book D139: a first `book verify` ran the template's self-test suites for ~20 minutes; the local CI runs them."""
 

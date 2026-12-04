@@ -24,6 +24,8 @@ plugin = "book@book-plugins"
 # 1.0.9: the skills run the Book's own devtools/skills/ scripts (1.0.0), /book:sync-threads exists (1.0.6), and
 # book:reviewer is the one agent the AI guide names (1.0.9).
 plugin_min = "1.0.9"
+# The plugin release this Book release pins in .claude/settings.json: verify names an older pin (Book D141).
+plugin_pin = "1.0.17"
 skills = []
 
 # P folders: kept in git even when empty (N19), created with a .gitkeep by init.

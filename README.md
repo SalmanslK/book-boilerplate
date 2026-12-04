@@ -44,7 +44,7 @@ switched on as the last stage.
 `book.toml` answers: `name`, `title`, `slug`, `env_prefix`, `stack` (`none`, `dotnet`, `pytest`), `packs`
 (`deploy`, `bitbucket`, `fe-guides`), `mode`, `base_branch`, `protected_branches`, `git_host`, `ci_live`,
 `jira_site`, `jira_key`, `fsd_label`, `fsd_link`, `fe_drive_folder_id`, `owners`. An empty string means
-"not yet" and leaves a slot to fill; `jira_site = "none"` says the project keeps no Jira, and
+"not yet" and leaves a slot to fill; `jira_site = "none"` says the project keeps no Jira, `fsd_link = "none"` that it has no FSD yet, and
 `fe_drive_folder_id` is asked for only with the `fe-guides` pack. `owners` is a list of tables, one per owner:
 `owners = [{ name = "A Person", account_id = "<their Git host account id>" }]`, or `[]` for none yet.
 

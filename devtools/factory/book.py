@@ -697,6 +697,15 @@ def n13_requirements(ctx: Context) -> list[Line]:
     return lines
 
 
+NO_FSD = "none - the project has no FSD yet"
+
+
+def no_fsd(ctx: Context) -> bool:
+    """Whether the requirements index says the project has no FSD (`fsd_link = "none"` at init)."""
+    index = ctx.root / "requirements/read-me.txt"
+    return index.is_file() and NO_FSD in index.read_text(encoding="utf-8", errors="replace")
+
+
 def n14_snapshots(ctx: Context) -> list[Line]:
     lines = []
     sources = ctx.config.get("requirements", {}).get("sources") or {}
@@ -714,11 +723,22 @@ def n14_snapshots(ctx: Context) -> list[Line]:
         versions = sorted(int(SNAPSHOT_NAME.match(f).group(1)) for f in files if SNAPSHOT_NAME.match(f))
         if odd:
             lines.append(Line(WRONG, name, f"not \"<Name> - V<n>.<ext>\": {sample(odd)}", "N14"))
+        elif not versions and rel == sources.get("fsd_dir", "requirements/fsd").rstrip("/") and no_fsd(ctx):
+            # Book D141: `fsd_link = "none"` - the project has no FSD (yet), so there is no snapshot to ask for.
+            lines.append(Line(NA, name, "the project has no FSD (requirements/read-me.txt says so)", "N14"))
         elif not versions:
             lines.append(Line(TO_FILL, name, "no snapshot yet", "N14"))
         else:
             lines.append(Line(OK, name, f"highest V{versions[-1]}", "N14"))
     return lines
+
+
+def on_bitbucket(ctx: Context) -> bool | None:
+    """Whether the repository's `origin` is on Bitbucket; None when it has no origin yet (Book D141)."""
+    code, out = ctx.run(["git", "remote", "get-url", "origin"], ctx.root, 30)
+    if code != 0 or not out.strip():
+        return None
+    return "bitbucket.org" in out.lower()
 
 
 def n15_factory_config(ctx: Context) -> list[Line]:
@@ -736,7 +756,7 @@ def n15_factory_config(ctx: Context) -> list[Line]:
         problems.append("[guard] ask and ask_except differ from [ai_files] paths and except")
     owners = [o for o in ai.get("owners", []) if isinstance(o, dict) and o.get("account_id")
               and not FILL.search(str(o.get("account_id")))]
-    if not owners:
+    if not owners and on_bitbucket(ctx) is not False:
         fill.append("[ai_files] owners (each owner runs `book pr whoami`)")
     notes = (ctx.config.get("deploy") or {}).get("notes") or {}
     if notes:
@@ -815,7 +835,8 @@ def n16_skills(ctx: Context) -> list[Line]:
         lines.append(Line(OK, "the book plugin is enabled", plugin) if enabled else
                      Line(MISSING, "the book plugin is enabled", f".claude/settings.json enabledPlugins {plugin}"))
         if enabled:
-            lines.append(plugin_pin_line(settings, plugin, plugin_floor(ctx.manifest)))
+            lines.append(plugin_pin_line(settings, plugin, plugin_floor(ctx.manifest),
+                                         str(ctx.manifest.get("plugin_pin") or "")))
     return lines
 
 
@@ -846,7 +867,7 @@ def plugin_ref(settings: str, plugin: str) -> tuple[bool, str]:
     return True, str((source.get("ref") if isinstance(source, dict) else "") or "")
 
 
-def plugin_pin_line(settings: str, plugin: str, plugin_min: str) -> Line:
+def plugin_pin_line(settings: str, plugin: str, plugin_min: str, pinned: str = "") -> Line:
     """
     The book plugin is pinned to a release (Book D39): a marketplace with no `ref`, or a branch, hands each new plugin
     release to the project with no pull request, and a release older than the template's `plugin_min` lacks what
@@ -862,6 +883,10 @@ def plugin_pin_line(settings: str, plugin: str, plugin_min: str) -> Line:
         if version_key(plugin_min) and version_key(tag.group(1)) < version_key(plugin_min):
             return Line(WRONG, name, f"{ref} is older than this template's plugin_min {plugin_min}: move `ref` to "
                                      f"v{plugin_min} or later in a pull request")
+        if version_key(pinned) and version_key(tag.group(1)) < version_key(pinned):
+            # Book D141: above plugin_min, but older than the release this Book ships with (a kept settings file).
+            return Line(CONFIRM, name, f"{ref}, older than v{pinned}, which this Book release pins: move `ref` to "
+                                       f"v{pinned} in a pull request")
         return Line(OK, name, ref)
     if COMMIT_SHA.fullmatch(ref):
         return Line(CONFIRM, name, f"a commit, {ref[:12]}: check it holds plugin {plugin_min or 'a release'} or later")
@@ -1123,8 +1148,13 @@ def verify(ctx: Context) -> tuple[str, bool]:
             line.code = line.code or code
         lines += found
     lines += run_existing(ctx)
-    lines.append(Line(CONFIRM, "AI-file owners are default reviewers on the base", "a person checks the "
-                      "repository settings in Bitbucket; no tool reads them", "N21"))
+    if on_bitbucket(ctx) is False:
+        # Book D141: the owners' review is a Bitbucket setting; elsewhere the Book's AI-files commands do not run.
+        lines.append(Line(NA, "AI-file owners are default reviewers on the base", "the Git host is not Bitbucket: "
+                          "`book ai-files` and `book pr` work with Bitbucket only", "N21"))
+    else:
+        lines.append(Line(CONFIRM, "AI-file owners are default reviewers on the base", "a person checks the "
+                          "repository settings in Bitbucket; no tool reads them", "N21"))
     version = (ctx.manifest.get("version") or "none")
     target_version = (load_manifest(ctx.root / "devtools/factory/book-template").get("version")
                       if (ctx.root / "devtools/factory/book-template/manifest.toml").is_file() else None)
@@ -1244,7 +1274,7 @@ def fill_skeleton(text: str, params: dict) -> str:
         "jira_site": "" if no_tracker else params["jira_site"] or "<!-- FILL: Jira site, or remove [jira] -->",
         "jira_key": "" if no_tracker else params["jira_key"] or "<!-- FILL: Jira project key -->",
         "fsd_label": params["fsd_label"] or "FSD",
-        "fsd_link": params["fsd_link"] or "<link>",
+        "fsd_link": NO_FSD if str(params["fsd_link"]).strip().lower() == "none" else params["fsd_link"] or "<link>",
         "local_ci_required": "false" if params["ci_live"] else "true",
         # Only the fe-guides pack publishes to Drive: without it the folder id is no slot (Book D138).
         "fe_drive_folder_id": params["fe_drive_folder_id"] or (
@@ -1319,6 +1349,35 @@ def skeleton_map(manifest: dict, packs: list[str]) -> dict[str, str]:
     return skeletons
 
 
+SETTINGS_PROPOSAL = ".claude/settings.book-proposal.json"
+
+
+def settings_proposal(existing: Path, book_settings: bytes) -> Line:
+    """
+    A brownfield repository's own .claude/settings.json is kept, so the Book's guard hook, marketplace and plugin
+    are not wired in (Book D141). Beside it, the two merged: the project's settings with the Book's PreToolUse
+    entry first, its marketplace and its plugin added - for a person to read and move over.
+    """
+    try:
+        mine = json.loads(existing.read_text(encoding="utf-8"))
+        book = json.loads(book_settings.decode("utf-8"))
+    except (OSError, ValueError):
+        return Line(CONFIRM, SETTINGS_PROPOSAL, "the kept .claude/settings.json is not JSON: merge the Book's hook, "
+                                                "marketplace and plugin by hand")
+    merged = dict(mine)
+    hooks = dict(merged.get("hooks") or {})
+    theirs = list(hooks.get("PreToolUse") or [])
+    ours = list((book.get("hooks") or {}).get("PreToolUse") or [])
+    hooks["PreToolUse"] = ours + [entry for entry in theirs if entry not in ours]
+    merged["hooks"] = hooks
+    for key in ("extraKnownMarketplaces", "enabledPlugins"):
+        merged[key] = {**(merged.get(key) or {}), **(book.get(key) or {})}
+    proposal = existing.parent / Path(SETTINGS_PROPOSAL).name
+    proposal.write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    return Line(CONFIRM, SETTINGS_PROPOSAL, "the project's settings with the Book's guard hook, marketplace and plugin "
+                                            "added: read it, move it over .claude/settings.json, and delete it")
+
+
 def init(target: Path, params: dict, manifest: dict, template_root: Path, run: Runner = real_runner) -> tuple[str, bool]:
     if not (target / ".git").exists():
         raise BookError(f"{target} is not a git repository: run `git init` (or clone it) first.")
@@ -1330,6 +1389,8 @@ def init(target: Path, params: dict, manifest: dict, template_root: Path, run: R
         dest = target / dest_rel
         if dest.exists():
             lines.append(Line(KEPT, dest_rel))
+            if dest_rel == ".claude/settings.json" and source.is_file():
+                lines.append(settings_proposal(dest, rendered(rel, source, template_root, manifest, pairs)))
             continue
         if not source.is_file():
             lines.append(Line(MISSING, dest_rel, f"the template has no {rel}"))
