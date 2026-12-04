@@ -3,6 +3,12 @@
 What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed).
 
+**1.7.12** (book plugin v1.0.15): a new Book gets `devtools/factory/deltas.py`, without which every `book` command
+failed (D125), and `devtools/checks/test_requirements_register.py`. A 1.7 project upgrades with
+`book upgrade --apply`; one that already holds `deltas.py` (copied by hand) keeps it as it is. A project whose
+`.claude/settings.json` the upgrade keeps (CHANGED or CONFLICT) moves its plugin `ref` to `v1.0.15` by hand:
+`book verify` accepts any pin from `plugin_min` (1.0.9) up, so an older pin would otherwise stay.
+
 **1.7.11** (book plugin v1.0.14): `plugin_min` rises to 1.0.9, the oldest plugin whose skills run this template's
 scripts. The guard's hook no longer runs Python once just to test it, tries `py -3` too, and refuses a call when no
 Python can run the guard, or when the guard file is missing; the guard finds the repository without starting git; pre-commit runs the Book's checks

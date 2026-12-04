@@ -153,3 +153,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D122** — the template's `plugin_min` lagged the plugin its files call. Fixed in v1.7.11.
 - **D123** — the guard's hook tested Python on every call, skipped `py -3`, and let a failed guard run through. Fixed in v1.7.11.
 - **D124** — the shared settings switched off another plugin in every project. Fixed in v1.7.11.
+- **D125** — a new Book did not get `devtools/factory/deltas.py`, so every `book` command failed. Fixed in v1.7.12.

@@ -335,7 +335,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.11"}}
+        version = {"book": {"book_version": "1.7.12"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1099,6 +1099,47 @@ class InstalledSettings(unittest.TestCase):
         self.assertEqual(settings["book"], {"name": "Acme", "size_warning": 1500})
         self.assertEqual(settings["review_scope"]["always"], ["B0"])
         self.assertEqual(settings["code_rules"][0]["id"], "no-print")
+
+
+class ShippedImports(unittest.TestCase):
+    """
+    Book D125: init did not ship devtools/factory/deltas.py, which factory.py imports, so `book` failed with
+    ModuleNotFoundError in every new project while the template's own copy ran. Every local module a shipped
+    Python file imports is shipped too: for the core and with every pack. (About this repository's template.)
+    """
+    REPO = HERE.parents[1]
+    FOLDERS = ("devtools/factory", "devtools/checks", "devtools/skills")
+
+    def local_imports(self, path: Path) -> set[str]:
+        import ast
+        names: set[str] = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names |= {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names.add(node.module.split(".")[0])
+        return names
+
+    def missing(self, packs: list[str]) -> list[str]:
+        sources = book.template_sources(self.REPO, book.load_manifest(), packs)
+        shipped = {rel for rel, _ in sources}
+        gaps = []
+        for rel, source in sources:
+            if not rel.endswith(".py"):
+                continue
+            folders = {Path(rel).parent.as_posix(), *self.FOLDERS}
+            for name in sorted(self.local_imports(source)):
+                for folder in sorted(folders):
+                    module = f"{folder}/{name}.py"
+                    if (self.REPO / module).is_file() and module not in shipped:
+                        gaps.append(f"{rel} imports {module}, which init does not ship")
+        return sorted(set(gaps))
+
+    def test_every_local_module_a_shipped_script_imports_is_shipped(self):
+        packs = sorted(p.name for p in (self.REPO / book.PACKS_DIR).iterdir() if p.is_dir())
+        for chosen in ([], packs):
+            with self.subTest(packs=chosen):
+                self.assertEqual(self.missing(chosen), [])
 
 
 class TemplateDocsSince(unittest.TestCase):

@@ -7,7 +7,7 @@
 # Bump `version` (semver, the same as factory.toml's book_version) with any change here, in
 # skeletons/ or in packs/; a copied Book carries the version it came from.
 
-version = "1.7.11"
+version = "1.7.12"
 
 # The guard hook's matcher must cover every tool it judges (N2).
 guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Read",
@@ -55,7 +55,7 @@ book = [
   "docs/plans/_template.md",
   "devtools/book.py", "devtools/factory/factory.py", "devtools/factory/bitbucket.py", "devtools/factory/jira.py",
   "devtools/factory/drive.py", "devtools/factory/deploy.py", "devtools/factory/book.py",
-  "devtools/factory/snapshots.py", "devtools/factory/fixture_project.py", "devtools/factory/book_config.py",
+  "devtools/factory/snapshots.py", "devtools/factory/deltas.py", "devtools/factory/fixture_project.py", "devtools/factory/book_config.py",
   "devtools/factory/book_migrate.py",
   "devtools/factory/book-defaults.toml", "devtools/factory/book-defaults/none.toml",
   ".claude/book/rules.md", ".claude/book/docs.md", ".claude/book/tests.md",
@@ -65,7 +65,7 @@ book = [
   "devtools/checks/check-commit-msg.py", "devtools/checks/check-code-rules.py", "devtools/checks/check-skills.py",
   "devtools/checks/task-evidence.py", "devtools/checks/test-trend.py", "devtools/checks/ledger_ids.py", "devtools/checks/requirements_register.py", "devtools/checks/run-self-tests.py",
   "devtools/checks/run-checks.py",
-  "devtools/checks/test_checks.py", "devtools/checks/ci-local.sh",
+  "devtools/checks/test_checks.py", "devtools/checks/test_requirements_register.py", "devtools/checks/ci-local.sh",
   # the book plugin's skill scripts: from plugin 1.0.0 the plugin ships none, and its skills run these
   "devtools/skills/*.py", "devtools/skills/*.ps1",
 ]
