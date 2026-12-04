@@ -176,3 +176,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D142** — a malformed rules-table row, a stale project.md, and closing a defect read the whole archive. Fixed in v1.7.14.
 - **D143** — the self-tests had never run outside one Windows machine. Fixed in v1.7.14.
 - **D144** — a hook test failed on Linux and macOS because its fixture lost the executable bit. Fixed in v1.7.15.
+- **D145** — the test counter read nothing on macOS, and a template-only test ran in projects. Fixed in v1.7.16.

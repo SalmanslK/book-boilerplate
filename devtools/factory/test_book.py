@@ -336,7 +336,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.15"}}
+        version = {"book": {"book_version": "1.7.16"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -2393,6 +2393,8 @@ if not is_template_source():
     # These two install from this repository as the source; only the boilerplate's own files can be.
     del TheRealTemplate.test_every_path_the_manifest_names_exists
     del TheRealTemplate.test_init_installs_each_stack_and_pack_from_the_real_template
+    # About the template's own copy list: a project's book-template is a copy it never installs from (Book D145).
+    del ShippedImports.test_every_local_module_a_shipped_script_imports_is_shipped
 
 
 class AnotherRepositoryPrivateSettingsTests(unittest.TestCase):

@@ -38,7 +38,9 @@ def configured_base(root: Path) -> str:
 
 
 DEV = configured_base(ROOT)
-TEST = r"\[[A-Za-z]*(Fact|Theory)[A-Za-z]*\b"
+# No `\b`: macOS's git uses a regex library without it (the count read 0 there, Book D145); the greedy letters
+# already stop at a non-letter.
+TEST = r"\[[A-Za-z]*(Fact|Theory)[A-Za-z]*"
 MERGED = re.compile(r"\(pull request #(\d+)\)")
 
 

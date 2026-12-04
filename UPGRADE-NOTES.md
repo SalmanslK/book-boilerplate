@@ -4,6 +4,9 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.16** (book plugin v1.0.17, unchanged): `test-trend.py` counts tests on macOS, and a template-only test no
+longer runs in projects (D145). A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
+
 **1.7.15** (book plugin v1.0.17, unchanged): one self-test's fixture made executable on disk, so it passes on
 Linux and macOS (D144). A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
 
