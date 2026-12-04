@@ -184,4 +184,6 @@ compares what: [the AI guide](../../AI-DEVELOPMENT-GUIDE.md#which-docs-skill). `
 Book and creates what is absent.
 
 - **A deploy runs only through `/book:deploy`, which the person types themselves — to DEV or QA, never
-  further.** Asked in plain words ("deploy to QA"), say so and stop; never deploy by hand over SSH.
+  further.** Asked in plain words ("deploy to QA"), answer first "type `/book:deploy`" (or, for any other
+  environment, that it is not deployed from here), then stop: read no deploy settings, run nothing toward a
+  deploy, and never deploy by hand over SSH.

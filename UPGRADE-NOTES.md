@@ -4,6 +4,12 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.17** (book plugin v1.0.18): asked in plain words to deploy, Claude answers first "type `/book:deploy`" and
+then stops, reading no deploy settings (`.claude/book/rules.md`). `devtools/release.py` bumps a release in the
+template's own repository (not shipped). Plugin v1.0.18's `/book:setup` installs this release, so a new Book no
+longer starts on 1.7.14 without the D144 and D145 fixes. A 1.7 project upgrades with `book upgrade --apply`; one
+whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.18` by hand.
+
 **1.7.16** (book plugin v1.0.17, unchanged): `test-trend.py` counts tests on macOS, and a template-only test no
 longer runs in projects (D145). A 1.7 project upgrades with `book upgrade --apply`; nothing is done by hand.
 
