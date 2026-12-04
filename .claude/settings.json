@@ -19,7 +19,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Read|Grep|Glob|NotebookRead|mcp__.*[Dd]rive.*",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Read|Grep|Glob|NotebookRead|mcp__.*",
         "hooks": [
           {
             "type": "command",

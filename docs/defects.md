@@ -154,3 +154,12 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D123** — the guard's hook tested Python on every call, skipped `py -3`, and let a failed guard run through. Fixed in v1.7.11.
 - **D124** — the shared settings switched off another plugin in every project. Fixed in v1.7.11.
 - **D125** — a new Book did not get `devtools/factory/deltas.py`, so every `book` command failed. Fixed in v1.7.12.
+- **D126** — odd Windows path forms and a cwd above the project slipped past the guard. Fixed in v1.7.13.
+- **D127** — writes that steer later sessions did not ask. Fixed in v1.7.13.
+- **D128** — credentials could be read out through other spellings or handed to a program. Fixed in v1.7.13.
+- **D129** — one command could switch to a protected branch and then commit or push. Fixed in v1.7.13.
+- **D130** — lower-level pushes and `wsl git push` were not recognised. Fixed in v1.7.13.
+- **D131** — a long command could outlast the hook's time limit. Fixed in v1.7.13.
+- **D132** — inline code in other interpreters was not judged. Fixed in v1.7.13.
+- **D133** — MCP tools other than Drive were not judged, and `readAndDelete` read as a read. Fixed in v1.7.13.
+- **D134** — more credential stores and two kinds of writer were not covered. Fixed in v1.7.13.

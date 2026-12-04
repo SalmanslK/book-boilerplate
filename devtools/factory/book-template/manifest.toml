@@ -11,7 +11,7 @@ version = "1.7.12"
 
 # The guard hook's matcher must cover every tool it judges (N2).
 guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Read",
-                 "Grep", "Glob", "NotebookRead", "mcp__.*[Dd]rive.*"]
+                 "Grep", "Glob", "NotebookRead", "mcp__.*"]
 
 # The Book's skills and agents come from the book plugin, which every Book's settings enable (N16); a
 # project keeps no copy. From v1.4.0 the packs' skills are the plugin's too (/book:deploy; /book:check-guides,
