@@ -502,8 +502,17 @@ def description_problems(pull_request: dict, local_ci_required: bool = False, ji
     if local_ci_required:
         head = (((pull_request.get("source") or {}).get("commit") or {}).get("hash") or "")
         problems += local_ci_problems(text, head)
-    if ai_files and not AI_FILES.search(text):
+    if ai_files:
         listing = ", ".join(ai_files[:5]) + (f" and {len(ai_files) - 5} more" if len(ai_files) > 5 else "")
-        problems.append(f"no 'AI files' line, though the PR changes {len(ai_files)} file(s) that steer the AI "
-                        f"({listing}) - the Local CI section carries it; an [ai_files] owner makes or approves the PR")
+        lines = [text[m.start():].split("\n", 1)[0] for m in AI_FILES.finditer(text)]
+        if not AI_FILES.search(text):
+            problems.append(f"no 'AI files' line, though the PR changes {len(ai_files)} file(s) that steer the AI "
+                            f"({listing}) - the Local CI section carries it; an [ai_files] owner makes or approves "
+                            "the PR")
+        elif not any(re.search(rf"(?<![\d.]){len(ai_files)}(?![\d.])", line) or any(rel in line for rel in ai_files)
+                     for line in lines):
+            # "AI files: none changed", pasted from an earlier run, says nothing of this PR's (Book D159).
+            problems.append(f"the 'AI files' line names neither the {len(ai_files)} file(s) that steer the AI this "
+                            f"PR changes nor their count ({listing}) - run `sh devtools/checks/ci-local.sh` on the "
+                            "head commit and paste its Local CI section")
     return problems

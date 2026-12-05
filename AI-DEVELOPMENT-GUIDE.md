@@ -92,4 +92,4 @@ it changed. That is harmless: revert it with `git checkout .claude/settings.json
 
 ## Keeping this guide current
 
-A new skill or agent gets a row here in the change that adds it.
+A new skill that compares or writes documents gets a row in *Which docs skill*, and a new agent a row in *Agents*, in the change that adds it.

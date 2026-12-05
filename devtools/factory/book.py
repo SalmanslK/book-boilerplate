@@ -1720,8 +1720,45 @@ def stamp_version(path: Path, version: str) -> None:
     path.write_bytes(text.encode("utf-8"))
 
 
+def value_end(lines: list[str], at: int) -> int:
+    """The last line of the TOML value whose key is on `lines[at]`: an array, inline table or multi-line
+    string can run over several lines. Brackets are counted outside strings and comments."""
+    text = lines[at].split("=", 1)[1] if "=" in lines[at] else ""
+    depth, quote, i = 0, "", 0
+    row = at
+    while True:
+        while i < len(text):
+            if quote:
+                if quote in ('"', '"""') and text[i] == "\\":
+                    i += 2
+                    continue
+                if text.startswith(quote, i):
+                    i += len(quote)
+                    quote = ""
+                    continue
+                i += 1
+                continue
+            for mark in ('"""', "'''", '"', "'"):
+                if text.startswith(mark, i):
+                    quote = mark
+                    i += len(mark)
+                    break
+            else:
+                if text[i] == "#":
+                    break
+                depth += {"[": 1, "{": 1, "]": -1, "}": -1}.get(text[i], 0)
+                i += 1
+        if (depth <= 0 and quote not in ('"""', "'''")) or row + 1 >= len(lines):
+            return row
+        if quote in ('"', "'"):  # a one-line string left open: the line is malformed; stop at it
+            return row
+        row += 1
+        text, i = lines[row], 0
+
+
 def set_book_key(path: Path, key: str, value: str | list[str] | None) -> None:
-    """Set (or, with None, remove) a one-line key of factory.toml's [book] table, keeping every other byte."""
+    """Set (or, with None, remove) a key of factory.toml's [book] table, keeping every other byte. A value
+    written over several lines (an array a person wrapped) is replaced or removed whole."""
     text = path.read_bytes().decode("utf-8")
     newline = "\r\n" if "\r\n" in text else "\n"
     lines = text.split(newline)
@@ -1735,7 +1772,7 @@ def set_book_key(path: Path, key: str, value: str | list[str] | None) -> None:
     at = next((i for i in range(start + 1, end) if re.match(rf"^{re.escape(key)}[ \t]*=", lines[i])), None)
     line = None if value is None else f"{key} = {json.dumps(value)}"
     if at is not None:
-        lines[at:at + 1] = [] if line is None else [line]
+        lines[at:value_end(lines, at) + 1] = [] if line is None else [line]
     elif line is not None:
         lines.insert(start + 1, line)
     path.write_bytes(newline.join(lines).encode("utf-8"))
@@ -1968,11 +2005,18 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
                     f"stays {installed} and the lock is not written: the installed version could not be rebuilt. Run "
                     f"again from a git clone of the template that holds tag v{installed} (a copy or an archive has "
                     "no tags). Commit the updated and the created files together."]
+        elif not installed:
+            # No installed version, so nothing was compared: stamping the new one would take every kept (UNKNOWN)
+            # file for the project's own change on the next run (Book D157).
+            out += ["", f"Updated {len(written)} (left unstaged: review them with `git diff`, then stage them), created {len(created)} (staged); {CONFIG_RELATIVE} has no "
+                    "book_version, so none is written and the lock is not written: a person must set book_version "
+                    f"in {CONFIG_RELATIVE} to the template version this Book was installed from, then run --apply "
+                    "again. Commit the updated and the created files together."]
         else:
             # What the Book wrote, for check-book's drift check: the files it owns as this version renders them.
             write_lock(target, new_files)
             run(["git", "add", "--", book_config.LOCK], target, 60)
-        if installed and not known:
+        if not known:
             pass
         elif unmerged:
             # The installed version stays the record (a Book from before the stamp gets it written now, as its

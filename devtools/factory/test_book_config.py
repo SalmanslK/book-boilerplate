@@ -313,15 +313,15 @@ class Drift(unittest.TestCase):
         def git(*args):
             subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
         git("init", "-q")
-        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.18"}})[0], [])
+        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.19"}})[0], [])
         (self.root / book_config.LOCK).unlink()
-        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.18"}}), ([], []),
+        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.19"}}), ([], []),
                          "no commit ever held a lock: the template repository, which records nothing")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(self.files), encoding="utf-8")
         git("add", "-A")
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x")
         (self.root / book_config.LOCK).unlink()
-        problems, _ = book_config.drift(self.root, {"book": {"book_version": "1.7.18"}})
+        problems, _ = book_config.drift(self.root, {"book": {"book_version": "1.7.19"}})
         self.assertTrue(problems and "book-files.lock" in problems[0], problems)
         self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.5.1"}}), ([], []),
                          "a Book before 1.6 has no lock")

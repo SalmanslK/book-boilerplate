@@ -23,7 +23,7 @@ broken) · 🟠 high, fix before the next release · 🟡 medium, has a workarou
 
 | Id | Sev | Status | Type | Source | Defect | Where | Note |
 |---|---|---|---|---|---|---|---|
-| D97 | 🔵 | Open | tooling-ci | developer: the first project's Book upgrade | **Known limit:** a project cannot add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files, which then stop receiving the Book's updates | `.githooks/pre-commit`, `devtools/checks/ci-local.sh` | Not fixed in 1.6.1. Planned for the next minor release: a settings hook for project checks ([plan §9.2](plans/book-v1-6-common-split.md)); found 2026-11-24 |
+| D97 | 🔵 | Open | tooling-ci | developer: the first project's Book upgrade | **Known limit:** a project cannot add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files, which then stop receiving the Book's updates | `.githooks/pre-commit`, `devtools/checks/ci-local.sh` | A settings hook for project checks is planned: [v1.7 plan task 3](plans/book-v1.7.md#3-tasks), designed in [v1.6 plan §9.2](plans/book-v1-6-common-split.md#92-planned-for-the-next-minor-release-project-checks-in-the-hooks); found 2026-11-24 |
 
 ### Numbering
 
@@ -183,3 +183,17 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D149** — an ssh alias for Bitbucket made the owner checks N/A. Fixed in v1.7.18.
 - **D150** — small faults in close_defect.py, release.py and the guard's deadline in tests. Fixed in v1.7.18.
 - **D151** — any `read` made the guard refuse writes to `$TEMP/...`. Fixed in v1.7.18.
+- **D152** — switches by `-`, `@{-N}`, symbolic-ref, rebase's branch or a fetch refspec reached a protected branch unseen. Fixed in v1.7.19.
+- **D153** — credential printers were missed behind global options, run-together flags and missing tools. Fixed in v1.7.19.
+- **D154** — wrappers and text-runners beyond the known list hid the command they ran. Fixed in v1.7.19.
+- **D155** — `read`'s redirects distrusted every variable, and two messages hardcoded branch names. Fixed in v1.7.19.
+- **D156** — `upgrade --apply` could leave a wrapped `[book]` array's lines behind and break `factory.toml`. Fixed in v1.7.19.
+- **D157** — upgrade stamped a version and the lock when the installed version was unknown. Fixed in v1.7.19.
+- **D158** — check-rules took a template copy for a deleted check. Fixed in v1.7.19.
+- **D159** — `pr open` accepted a stale AI-files line; a carried local CI copied stale lines. Fixed in v1.7.19.
+- **D160** — the private-data scan missed text after unusual line breaks. Fixed in v1.7.19.
+- **D161** — close_defect: own splitter, duplicate row on re-run, line endings, crash with no table. Fixed in v1.7.19.
+- **D162** — release.py took a plugin pin no newer than the current one. Fixed in v1.7.19.
+- **D163** — RELEASING contradicted the protected-main rule. Fixed in v1.7.19.
+- **D164** — the devtools README skeleton was out of step with the live copy. Fixed in v1.7.19.
+- **D165** — docs drift across architecture, project, rules, tests and archive docs. Fixed in v1.7.19.

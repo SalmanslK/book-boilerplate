@@ -46,7 +46,7 @@ this is how.
 - **A skip is a failure until a person says otherwise.** A suite that skips because a
   database or service is missing, or a filter that matches nothing, looks identical to a
   pass. The stack's test-result check (the pytest pack's
-  `check-test-results.py`) fails a results file that skipped, ran
+  `check-test-results.py`, the dotnet pack's `check-test-results.sh`) fails a results file that skipped, ran
   nothing or is missing.
 - A test that is meant to skip in some runs (it needs a deployed host or an outside
   service) is excluded from the gated run by its tag, so the gate never has to forgive a

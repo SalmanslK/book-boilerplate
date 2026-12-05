@@ -2057,6 +2057,152 @@ class SwitchThenWriteTests(unittest.TestCase):
                 self.assertNotIn(("commit-protected-branch", guard.DENY), rules(shell_call(command)))
 
 
+COMMITTED = ("commit-protected-branch", guard.DENY)
+MOVED = ("move-protected-branch", guard.DENY)
+
+
+class UnseenSwitchTests(unittest.TestCase):
+    """Book D152: a switch to a protected branch the command line does not spell as `git checkout <branch>`."""
+
+    def test_a_switch_back_or_by_symbolic_ref_is_judged_as_on_a_protected_branch(self):
+        for command in ("git checkout - && git commit -m x", "git switch - && git push",
+                        "git checkout @{-1} && git commit -m x", "git checkout @{-2} && git push origin",
+                        "git symbolic-ref HEAD refs/heads/main && git commit -m x",
+                        "git symbolic-ref HEAD refs/heads/$B && git commit -m x"):
+            with self.subTest(command):
+                self.assertIn(COMMITTED, rules(shell_call(command)))
+        for command in ("git checkout -", "git checkout - && git status", "git checkout main -- file.txt",
+                        "git symbolic-ref HEAD", "git symbolic-ref --short HEAD",
+                        "git symbolic-ref HEAD refs/heads/feature/y && git commit -m x"):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command)), set())
+
+    def test_a_rebase_naming_a_protected_branch_moves_it(self):
+        for command in ("git rebase feature main", "git rebase --onto x feature dev", "git rebase --root main",
+                        "git rebase -i feature refs/heads/qa"):
+            with self.subTest(command):
+                self.assertIn(MOVED, rules(shell_call(command)))
+        self.assertIn(HIDDEN, rules(shell_call('git rebase feature "$B"')))
+        self.assertIn(COMMITTED, rules(shell_call("git rebase feature main; git push origin")))
+        for command in ("git rebase main", "git rebase origin/dev feature/x", "git rebase --onto main old"):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command)), set())
+
+    def test_a_fetch_into_a_protected_branch_moves_it(self):
+        for command in ("git fetch . feature:main", "git fetch origin feature:refs/heads/dev",
+                        "git fetch origin +main:main", "git fetch -f origin main:main", "git fetch --depth 1 origin x:qa",
+                        "git pull origin feature:main"):
+            with self.subTest(command):
+                self.assertIn(MOVED, rules(shell_call(command)))
+        self.assertIn(HIDDEN, rules(shell_call("git fetch origin main:$B")))
+        # Fast-forwarding main to origin's own main takes only what pull requests merged, as `merge --ff-only` does.
+        for command in ("git fetch origin", "git fetch origin main", "git fetch origin main:main",
+                        "git fetch origin feature:feature", "git fetch . main:feature"):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command)), set())
+
+    def test_messages_name_the_configured_protected_branches(self):
+        with mock.patch.object(guard, "rules", return_value=mock.Mock(protected_branches=frozenset({"main"}))):
+            self.assertNotIn("dev", guard.move_protected_finding().reason)
+            self.assertIn("(main)", guard.move_protected_finding().reason)
+        self.assertIn("(dev, main, qa and uat)", guard.move_protected_finding().reason)
+        reasons = " ".join(f.reason for f in guard.evaluate(shell_call("git push --all origin"), FakeRepo()))
+        self.assertIn("dev, main, qa and uat", reasons)
+
+
+class CredentialPrinterTests(unittest.TestCase):
+    """Book D153: the tools' own options before the command, flags run together or with `=`, and more printers."""
+
+    def test_printers_are_refused(self):
+        for command in ("aws --profile dev configure get aws_secret_access_key", "aws --profile=dev configure get x",
+                        "aws --region x configure export-credentials", "op --account x read op://v/i/p",
+                        "npm -g config get //r/:_authToken", "npm config --global get //r/:_authToken",
+                        "security find-generic-password -wa foo", "security find-generic-password -ga foo",
+                        "gh auth status -at", "gh auth status --show-token=true", "op item get x --reveal=true",
+                        "pass grep foo", "pass generate x 20", "op signin --raw", "op item get x --otp",
+                        "op run --no-masking -- node app.js", "secret-tool search --all --unlock service x",
+                        "security dump-keychain", "aws sts get-session-token", "aws ecr get-login-password --region x",
+                        "gopass show x", "bw get password x", "lpass show x", "vault kv get secret/x",
+                        "vault read secret/x", "az keyvault secret show --name x --vault-name v",
+                        "kubectl get secret x -o yaml", "kubectl -n dev get secrets x -ojson",
+                        "kubectl get secret x --output=jsonpath={.data.p}", "docker-credential-desktop get",
+                        "glab auth status -t", "heroku auth:token", "sudo gopass show x"):
+            with self.subTest(command):
+                self.assertIn(PRIVATE, rules(shell_call(command)))
+
+    def test_harmless_commands_of_the_same_tools_pass(self):
+        for command in ("pass git push", "pass rm x", "pass mv a b", "pass cp a b", "pass insert x", "pass ls",
+                        "gh auth status", "security find-generic-password -aw foo", "op item get x --reveal=false",
+                        "op item list", "aws --profile dev s3 ls", "aws sts get-caller-identity",
+                        "npm config get registry", "kubectl get secrets", "kubectl get secret x -o name",
+                        "kubectl describe secret x", "docker-credential-desktop list", "vault status",
+                        "glab auth status", "az keyvault list"):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command)), set())
+
+
+class CommandRunnerTests(unittest.TestCase):
+    """Book D154: programs that run another command, or a command line, are looked inside."""
+
+    def test_what_a_wrapper_or_shell_runs_is_judged(self):
+        for command in ('fish -c "rm -rf requirements"', 'fish --command="rm -rf requirements"',
+                        'fish -C "rm -rf requirements"', 'busybox sh -c "rm -rf requirements"',
+                        "busybox rm -rf requirements", "flock /tmp/l rm -rf requirements",
+                        'flock /tmp/l -c "rm -rf requirements"', "taskset -c 0 rm -rf requirements",
+                        "taskset 0x3 rm -rf requirements", "runuser -u x -- rm -rf requirements",
+                        'runuser x -c "rm -rf requirements"', "op run --env-file vars -- rm -rf requirements",
+                        "aws-vault exec prod -- rm -rf requirements", "doppler run -- rm -rf requirements",
+                        'doppler run --command "rm -rf requirements"', "dotenv -e vars -- rm -rf requirements",
+                        "uv run rm -rf requirements", "poetry run rm -rf requirements", "chronic rm -rf requirements",
+                        "unbuffer rm -rf requirements", "strace -f -o /tmp/x rm -rf requirements",
+                        "caffeinate -i rm -rf requirements"):
+            with self.subTest(command):
+                self.assertIn(READ_ONLY, rules(shell_call(command)))
+        self.assertIn(GENERATED, rules(shell_call("strace -o docs/database-erd.md ls")))
+
+    def test_a_command_line_handed_over_is_judged_or_asked(self):
+        for command in ('su -c "rm -rf requirements"', 'su - root -c "rm -rf requirements"',
+                        'su -lc "rm -rf requirements" root', 'script -qc "rm -rf requirements" /dev/null',
+                        'watch "rm -rf requirements"', "watch -n 5 rm -rf requirements",
+                        "parallel rm -rf {} ::: requirements", 'parallel "rm -rf" ::: requirements',
+                        'parallel ::: "rm -rf requirements"', 'nix-shell --run "rm -rf requirements"'):
+            with self.subTest(command):
+                self.assertIn(READ_ONLY, rules(shell_call(command)))
+        for command in ('script -c "git push origin main" log.txt', 'nix-shell -p x --command "git push origin main"'):
+            with self.subTest(command):
+                self.assertIn(PUSHED, rules(shell_call(command)))
+        self.assertIn(HIDDEN, rules(shell_call('su -c "$X"')))  # as `bash -c "$X"`
+        for command in ("parallel rm -rf {} < list.txt", "make -f - all", "make -f /dev/stdin", "make --file=- x"):
+            with self.subTest(command):
+                self.assertIn(("unparsed-command", guard.ASK), rules(shell_call(command)))
+
+    def test_a_runner_is_still_judged_itself(self):
+        self.assertIn(("banned-tool", guard.DENY), rules(shell_call("uv run graphify")))
+        self.assertIn(("deploy-non-dev", guard.DENY), rules(shell_call("uv run -m book deploy --env uat")))
+        self.assertIn(("deploy-non-dev", guard.DENY),
+                      rules(shell_call("uv run python devtools/book.py deploy --env uat")))
+
+    def test_harmless_runs_pass(self):
+        for command in ('fish -c "git status"', "busybox ls", "flock /tmp/l git status", "uv run pytest",
+                        "poetry run pytest -q", "su", "su - root", "script", "nix-shell -p python3",
+                        "watch -n 2 git status", "parallel echo {} ::: a b", "aws-vault exec dev -- aws s3 ls",
+                        "make -f Makefile build", "make build", 'flock /tmp/l python -c "print(1)"', "uv pip list",
+                        "op item list"):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command)), set())
+
+
+class ReadRedirectTests(unittest.TestCase):
+    def test_a_reads_redirect_sets_no_variable(self):
+        # Book D155: `read -r line < f` counted `<` and `f` as names it set, so every variable was distrusted.
+        for command in ('X=notes.txt; read -r line < f; echo a > "$X"',
+                        'X=notes.txt; read -r line <<< "$s"; echo a > "$X"',
+                        'X=notes.txt; read -r line 0< f 2>/dev/null; echo a > "$X"'):
+            with self.subTest(command):
+                self.assertEqual(rules(shell_call(command)), set())
+        self.assertIn(HIDDEN, rules(shell_call('read TEMP < f; echo x > "$TEMP/fsd/a.md"')))
+
+
 class DeadlineTests(unittest.TestCase):
     """Book D131: a hook past Claude Code's time limit does not block, so a command past the guard's is refused."""
 

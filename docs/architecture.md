@@ -40,7 +40,7 @@ rules, and `check-rules.py` would demand their test classes. `check-rules.py` re
 ### Configuration over code
 
 A check that needs a project fact reads `factory.toml`: `base_ref` and `protected_branches`, `[book]`
-(names and title, stack, packs, roles, the *Found by* adoption date, the phase-table columns, the
+(names and title, stack, packs, roles, the Type and Source adoption date (`type_source_from`), the phase-table columns, the
 recommendation heading, whether a plan's derived status is enforced), `[guard]`, `[requirements.sources]` (the snapshot folders), `[commands]`,
 `[checks] fix_id`, `[jira] project`. An empty value turns the feature off and the tool says so (`N/A`), never `OK`.
 
@@ -58,8 +58,9 @@ its copied `book-template/manifest.toml`), rebuilt from the boilerplate's git ta
 project's names. A file equal to the installed copy was never edited, so `--apply` may replace it;
 a file that differs is the project's, and is only listed, with the template's change as a diff.
 Why: without a record of what was installed, a newer template cannot tell a stale file from a
-deliberate edit, and a copy-over either drifts or destroys work. The tags are the record, so a
-project carries no lock file. Why the report is the default: every change it would make is shown
+deliberate edit, and a copy-over either drifts or destroys work. The tags rebuild the installed version
+for `upgrade`; `devtools/factory/book-files.lock` (each Book-owned file's hash as init or upgrade wrote it)
+is what check-book's drift check compares between upgrades. Why the report is the default: every change it would make is shown
 before it is made — in the report where a person decides (a conflict, the 1.6 move), and in a file the
 report names where `--apply` simply takes the template's copy, so the decisions are not lost among
 thousands of lines of routine diffs. The skeletons' documents, `docs/` (but the plan template) and `requirements/`
@@ -150,8 +151,9 @@ concrete form of a principle above, and holds in any language. Why each one:
   constant, beside the code that owns it, changes in one place; a global constants file
   instead gathers every unrelated string and is owned by nobody.
 
-**How the plain forms are enforced.** `devtools/checks/check-code-rules.py` reads each
-stack's `[[code_rules]]` from `devtools/factory/factory.toml` — an id, a regular
+**How the plain forms are enforced.** `devtools/checks/check-code-rules.py` reads the
+`[[code_rules]]` of the Book's defaults (`devtools/factory/book-defaults.toml` and the stack's
+`book-defaults/<stack>.toml`), with a project's overrides from `devtools/factory/factory.toml` — an id, a regular
 expression, the files it applies to, the files exempt (the one clock module, a test, the
 top-level fault handler) and a message citing the rule — and refuses any line that
 matches. The pre-commit hook runs it on the lines a commit adds; run without `--staged`,
@@ -188,8 +190,9 @@ repository and checks what lands, and that no source name survives.
 
 ### CI
 
-There is no CI runner for the boilerplate. `sh devtools/checks/ci-local.sh` is the pull request's gate
-(`[local_ci] required`): the repository checks, the self-tests, and `[commands]`. The bitbucket pack adds
+`sh devtools/checks/ci-local.sh` is the pull request's gate (`[local_ci] required`): the repository
+checks, the self-tests, and `[commands]`. Beside it, `.github/workflows/self-tests.yml` runs the four
+self-test suites and the Book's own checks on Linux, macOS and Windows at every push and pull request. The bitbucket pack adds
 `bitbucket-pipelines.yml` and `check-pipeline.py` for a project that has a runner.
 
 ## 5. Adding a new feature
@@ -208,5 +211,5 @@ Scripts are `check-<rule>.py` (fails on a broken rule), `gen-<doc>.py` (writes a
 |---|---|
 | The Book CLI is `book` (`devtools/book.py`); `devtools/factory/factory.py` is the module it runs and no command: run, it says so and exits 2, and the guard still judges a deploy through it | A hook or pipeline left on the old name fails, rather than passing with nothing run; a project mid-upgrade may keep an older copy that still deploys, so the guard's deploy rule still covers that name. The pipelines' AI-files step refuses a destination branch from before v1.4.0, which has no `devtools/book.py`, rather than letting the pull request judge itself ([the v1.5 plan](plans/book-v1.5.md)). In a Book + Factory install the referee goes to `devtools/ai-factory/` |
 | `ai-files`, `pr` and `protection` speak Bitbucket only | The projects using the Book are on Bitbucket; with no Bitbucket remote they report `N/A`, never `OK`. GitHub is a later pack |
-| The boilerplate has no CI runner | It is tooling only; `ci-local.sh` runs the same checks, and its PASS is required by `book pr open` |
+| The boilerplate's only CI is `self-tests.yml` (the self-tests and the Book's checks on three operating systems) | It is tooling only, with no build to run; `ci-local.sh` runs the full gate, and its PASS is required by `book pr open` |
 | A pack's tests run only in a Book that installed it | They test files that are not live here; `test_book.py` installs every stack and pack into a scratch repository and checks the files land; the pack's own tests run in the Book that installed it |

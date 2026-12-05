@@ -68,7 +68,7 @@ plan; the reasoning is in [`architecture.md`](architecture.md).
   the module `devtools/factory/factory.py`; from v1.5 `factory` is no command.
 - **The boilerplate's own stack is `none`:** its only code is the Python tooling, tested by
   `run-self-tests.py`.
-- **One version stamp:** `book_version` (semver) in `factory.toml` and `manifest.toml`.
+- **One version stamp:** semver, as `book_version` in `factory.toml` and `version` in `manifest.toml`.
 - **Branch model:** `book:setup` asks; the template's default is `dev → qa → uat → main`; the boilerplate
   itself uses `main` only.
 
@@ -87,7 +87,7 @@ plan; the reasoning is in [`architecture.md`](architecture.md).
 - **`docs/ui-standard.md` is an optional owner skeleton in the `fe-guides` pack.**
 - **The dotnet pack's architecture rules** are kept only where the pack ships the test class that
   enforces them; any other rule is not marked *[enforced]*.
-- **Slowest test classes:** the dotnet pack ships `slowest-test-classes.py`.
+- **Slowest test classes:** the dotnet pack ships `trx-slowest.py`.
 
 ### Agents and owners
 

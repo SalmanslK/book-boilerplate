@@ -336,7 +336,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.18"}}
+        version = {"book": {"book_version": "1.7.19"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1909,6 +1909,40 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(tomllib.loads(self.read("devtools/factory/factory.toml"))["book_version"], "1.0.0")
         self.assertIn("book_version stays 1.0.0 and the lock is not written", report)
 
+    def test_with_no_installed_version_apply_stamps_no_version_and_writes_no_lock(self):
+        # Book D157: stamping the new version would take every kept (UNKNOWN) file for the project's own change.
+        config = self.target / "devtools/factory/factory.toml"
+        config.write_text(self.read("devtools/factory/factory.toml").replace('book_version = "1.0.0"\n', ""),
+                          encoding="utf-8", newline="\n")
+        (self.target / "devtools/factory/book-template/manifest.toml").unlink()
+        lock = self.target / book_config.LOCK
+        lock_before = lock.read_bytes() if lock.is_file() else None
+        report = self.upgrade(apply=True)
+        self.assertIn("installed unknown", report.splitlines()[0])
+        self.assertIn("UNKNOWN   devtools/checks/tool.py", report.splitlines())
+        self.assertNotIn("book_version", tomllib.loads(self.read("devtools/factory/factory.toml")))
+        self.assertEqual(lock.read_bytes() if lock.is_file() else None, lock_before, "the lock is not written")
+        self.assertIn("a person must set book_version", report)
+        self.assertNotIn("-> 1.1.0", report)
+
+    def test_set_book_key_replaces_and_removes_a_multi_line_array_whole(self):
+        # Book D156: a wrapped array once left its item lines behind, and factory.toml no longer parsed.
+        config = self.target / "devtools/factory/factory.toml"
+        wrapped = '[book]\npending_merge = [\n  "a.md",  # first ] [\n  "b]c.md",\n]\npending_merge_for = "1.1.0"\n'
+        config.write_text(self.read("devtools/factory/factory.toml").replace("[book]\n", wrapped, 1),
+                          encoding="utf-8", newline="\n")
+        book.set_book_key(config, "pending_merge", ["d.md"])
+        text = self.read("devtools/factory/factory.toml")
+        self.assertIn('[book]\npending_merge = ["d.md"]\npending_merge_for = "1.1.0"\n', text)
+        self.assertEqual(tomllib.loads(text)["book"]["pending_merge"], ["d.md"])
+        config.write_text(text.replace('pending_merge = ["d.md"]\n', wrapped.split("\n", 1)[1].rsplit(
+            "pending_merge_for", 1)[0]), encoding="utf-8", newline="\n")
+        book.set_book_key(config, "pending_merge", None)
+        text = self.read("devtools/factory/factory.toml")
+        self.assertIn('[book]\npending_merge_for = "1.1.0"\n', text)
+        self.assertNotIn("a.md", text)
+        self.assertNotIn("pending_merge", tomllib.loads(text)["book"])
+
     def test_the_apply_message_says_which_files_are_left_unstaged(self):
         # Book D135: "Updated N, created M (staged)" read as if the updated files were staged too.
         self.assertIn("(left unstaged: review them with `git diff`, then stage them)", self.upgrade(apply=True))
@@ -2138,6 +2172,15 @@ def is_template_source() -> bool:
 
 
 class TheRealTemplate(unittest.TestCase):
+    def test_the_devtools_readme_skeleton_keeps_step_with_the_live_copy(self):
+        # Book D164: a new Book got the tooling docs of an older release. Only the private-settings line differs.
+        root = HERE.parents[1]
+        live = (root / "devtools/README.md").read_text(encoding="utf-8")
+        skeleton = (root / "devtools/factory/book-template/skeletons/devtools-README.md.tmpl").read_text(encoding="utf-8")
+        live = re.sub(r"`~/\.boilerplate/local\.toml`, or wherever `BOILERPLATE_LOCAL_SETTINGS` points \(.*?\)\.",
+                      "`~/.{{slug}}/local.toml`, or wherever `{{env_prefix}}LOCAL_SETTINGS` points.", live, flags=re.S)
+        self.assertEqual(skeleton, live, "regenerate the skeleton from devtools/README.md, the placeholders kept")
+
     def test_every_path_the_manifest_names_exists(self):
         root = HERE.parents[1]
         missing = [p for p in book.expand(root, MANIFEST["copy"]["book"]) if not (root / p).is_file()]
@@ -2432,11 +2475,30 @@ class ReleaseScript(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual(same.returncode, 2, "a version no newer than the current one is refused (Book D150)")
 
+    def test_a_plugin_pin_no_newer_than_the_current_one_is_refused(self):
+        # Book D162: --plugin once took an older release, or the same one by mistake.
+        repo = HERE.parents[1]
+        pin = MANIFEST["plugin_pin"]
+        major, minor, patch = (int(part) for part in pin.split("."))
+        older = f"{major}.{minor}.{patch - 1}" if patch else f"{major}.{minor - 1}.99" if minor else "0.0.0"
+
+        def release(*extra: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(repo / "devtools/release.py"), "9.9.9", "--check", *extra],
+                                  capture_output=True, text=True, encoding="utf-8")
+        for plugin, extra, code in ((older, (), 2), (older, ("--allow-same-plugin",), 2), (pin, (), 2),
+                                    (pin, ("--allow-same-plugin",), 0), ("99.0.0", (), 0)):
+            with self.subTest(plugin=plugin, extra=extra):
+                done = release("--plugin", plugin, *extra)
+                self.assertEqual(done.returncode, code, done.stderr)
+        self.assertIn("--allow-same-plugin", release("--plugin", pin).stderr)
+
 
 if not is_template_source():
     # These two install from this repository as the source; only the boilerplate's own files can be.
     del TheRealTemplate.test_every_path_the_manifest_names_exists
     del TheRealTemplate.test_init_installs_each_stack_and_pack_from_the_real_template
+    # A project's devtools/README.md is its own, filled from the skeleton.
+    del TheRealTemplate.test_the_devtools_readme_skeleton_keeps_step_with_the_live_copy
     # About the template's own copy list: a project's book-template is a copy it never installs from (Book D145).
     del ShippedImports.test_every_local_module_a_shipped_script_imports_is_shipped
     # About the template's own settings: a project may pin another plugin release, which verify only names (Book D146).

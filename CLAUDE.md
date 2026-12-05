@@ -42,7 +42,9 @@ them, and are not rules here.
 
 ## Branches
 
-- `main` is reached by pull request (here: a reviewed local merge) only — **never commit or push to it**.
+- `main` is reached by pull request (here: a reviewed local merge) only — **never commit or push to it**. The
+  one exception is a release: the person fast-forwards `main` to the release commit, tags and pushes it by hand
+  ([RELEASING.md](RELEASING.md)).
 - Cut work branches from `origin/main` **with `--no-track`**. A work branch is never named like a release
   tag (`v1.6.0`): the tag and the branch would share a name.
 
@@ -88,15 +90,13 @@ not a matter of taste. Why each exists: [`docs/architecture.md`](docs/architectu
 
 ## Building and testing
 
-- **The self-tests are the build.** Before committing, run the suites the change touches:
-  `python devtools/checks/run-self-tests.py <folder>` for `devtools/factory/hooks`, `devtools/factory`,
-  `devtools/checks` and `devtools/skills` (`[commands] self_tests`; [how](tests/CLAUDE.md)). A change to the
-  guard or a shared check runs all four.
+- **The self-tests are the build.** Before committing, run the suites the change touches: which, and how,
+  is [`tests/CLAUDE.md`](tests/CLAUDE.md#choosing-what-to-run).
 - The local CI run (`sh devtools/checks/ci-local.sh`) runs the repository checks, the self-tests, and
   `[commands]` from the settings (an empty command is N/A).
 
 ## Skills
 
-`/book:check-docs` owns `references/comparison-checklist.md`, which `/book:update-docs` shares — add a
+`/book:check-docs` owns `references/comparison-checklist.md` (in the book plugin's repository), which `/book:update-docs` shares — add a
 new concern there. `/book:peer-review` posts to an open PR only after asking and never approves, merges
 or declines.

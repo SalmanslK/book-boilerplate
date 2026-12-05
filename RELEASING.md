@@ -17,16 +17,13 @@ On the work branch, with every change committed and reviewed:
 2. Add the release's entry at the top of [UPGRADE-NOTES.md](UPGRADE-NOTES.md): what changed, the defect ids, and
    what a person does by hand. Record each fixed defect in `docs/archive/defects-closed.md` and
    `docs/defects.md` (*Fixed*).
-3. Run every self-test suite and the checks; all pass, none skipped:
-   ```
-   python devtools/checks/run-self-tests.py devtools/factory/hooks
-   python devtools/checks/run-self-tests.py devtools/factory
-   python devtools/checks/run-self-tests.py devtools/checks
-   python devtools/checks/run-self-tests.py devtools/skills
-   python devtools/checks/run-checks.py check-book.py -- check-skills.py -- check-private-data.py --tracked -- check-rules.py --check
-   ```
-4. Commit as `Release Book vX.Y.Z: <what> (D…); pins plugin v1.0.N` (the hooks run), fast-forward `main` to it,
-   tag `vX.Y.Z`, and push `main` and the tag. Note the commit and its tree: `git rev-parse HEAD "HEAD^{tree}"`.
+3. Run `sh devtools/checks/ci-local.sh --full`: it runs the repository checks (`check-book.py`, `check-skills.py`,
+   `check-private-data.py --tracked`, `check-rules.py --check` and the rest) and the four self-test suites
+   (`[commands] self_tests`); all pass, none skipped. Over uncommitted work it records no PASS and exits 3.
+4. Commit as `Release Book vX.Y.Z: <what> (D…); pins plugin v1.0.N` (the hooks run). Then **the person**
+   fast-forwards `main` to it, tags `vX.Y.Z`, and pushes `main` and the tag, by hand: `main` is reached by
+   pull request only, and the guard refuses an agent's push to it, so this is the one move onto `main` a
+   person makes outside a pull request. Note the commit and its tree: `git rev-parse HEAD "HEAD^{tree}"`.
 
 ## 2. The plugin, `v1.0.N`
 
@@ -42,8 +39,8 @@ In the plugin repository, on its work branch:
    tree), `claude plugin validate plugins/book` and `claude plugin validate .`. Prove the pin the way setup
    fetches it: `git init`, `git fetch --depth 1 <this repository's URL> <commit>`, then `git rev-parse HEAD
    "HEAD^{tree}"` must print the commit and the tree.
-5. Commit as `Release book plugin v1.0.N: <what>; installs Book vX.Y.Z`, fast-forward `main`, tag `v1.0.N`, and
-   push `main` and the tag.
+5. Commit as `Release book plugin v1.0.N: <what>; installs Book vX.Y.Z`. The person fast-forwards `main`, tags
+   `v1.0.N`, and pushes `main` and the tag, by hand, as in step 1.4.
 
 ## 3. The projects
 

@@ -128,6 +128,15 @@ def kinds(line: str, extra: list[tuple[str, re.Pattern]], credentials_only: bool
 DIFF_OPTIONS = ("-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
 
 
+def text_lines(text: str) -> list[str]:
+    """The lines of `text`, split on "\\n" alone (a "\\r" before it dropped): str.splitlines() also splits on
+    form feeds and other separators a line may hold, which would cut an added line in two (Book D160)."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return [line[:-1] if line.endswith("\r") else line for line in lines]
+
+
 class UnreadableDiff(GitFailed):
     """The diff was not in the shape this script reads: what it adds is unknown, so nothing may pass."""
 
@@ -153,7 +162,7 @@ def added_lines(diff: str):
     came from another parent and still moves the line number on; one with `-` anywhere is not in the
     result. An added line with no file known — and the file not deleted — means the diff was misread: fail."""
     sha, current, deleted, in_header, number, columns = None, None, False, False, 0, 1
-    for line in diff.splitlines():
+    for line in text_lines(diff):
         if line.startswith("commit "):  # no header or hunk line of a -U0 diff starts so
             sha, current, deleted, in_header = line.split(" ", 1)[1].strip(), None, False, False
         elif line.startswith(("diff --git ", "diff --cc ", "diff --combined ")):
@@ -213,7 +222,7 @@ def tracked_lines(root: Path = ROOT):
             raise GitFailed(f"{rel} could not be read ({type(error).__name__}): a file not read is not scanned")
         if b"\0" in data:
             continue  # binary
-        for number, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
+        for number, line in enumerate(text_lines(data.decode("utf-8", errors="replace")), 1):
             yield None, rel, number, line
 
 

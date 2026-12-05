@@ -586,7 +586,7 @@ class RepositoryTests(unittest.TestCase):
             self.local_ci()
         body = Path(self.folder.name + "-body.md")
         sha = git(self.root, "rev-parse", "HEAD")[:12]
-        ai = "- AI files: changed, see the list\n" if ai_line and files else ""
+        ai = f"- AI files: changed, see {', '.join(files)}\n" if ai_line and files else ""
         body.write_text(f"## Summary\nx\n\n## Test plan\ny\n\n## Local CI\n\nPASS on `{sha}`\n{ai}\n"
                         "**Effort:** 1 hour, 1 review round\n", encoding="utf-8")
         self.addCleanup(body.unlink, True)

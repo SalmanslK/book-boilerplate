@@ -124,7 +124,9 @@ esac
 echo "Tier: $tier ($reason)"
 echo "Tier: $tier ($reason)" >> "$summary"
 if [ -n "$carried" ]; then
-    grep -vE '^(Tier|Repository checks|Self-tests):' "$counts" \
+    # This run writes its own Tier, Repository checks, Self-tests <folder> and AI files lines: only the build
+    # and test counts are carried.
+    grep -vE '^(Tier|Repository checks|Self-tests[^:]*|AI files):' "$counts" \
         | sed -e 's/ (carried from [0-9a-f]*)$//' -e "s/\$/ (carried from ${carried%"${carried#????????????}"})/" >> "$summary"
 fi
 runs() { # runs <step's lowest tier>: whether this run reaches that step

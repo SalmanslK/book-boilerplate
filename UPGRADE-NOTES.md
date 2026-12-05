@@ -4,6 +4,22 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.19** (book plugin v1.0.20): the guard sees more ways onto a protected branch (`git checkout -`,
+`@{-N}`, `symbolic-ref`, rebase's branch, a fetch refspec, D152), more credential printers and the options
+around them (D153), commands run through wrappers such as `flock`, `uv run`, `op run`, `su -c` or `parallel`
+(D154), and no longer distrusts every variable after a `read` with a redirect (D155). `upgrade --apply` keeps a
+wrapped `[book]` array whole (D156) and stamps nothing when the installed version is unknown (D157);
+check-rules, `pr open`, local CI and the private-data scan are tighter (D158-D160); `close_defect.py` is safe
+to re-run (D161). A 1.7 project upgrades with `book upgrade --apply`, then by hand:
+- `devtools/README.md` is the project's own: carry over from the 1.7.19 skeleton
+  (`devtools/factory/book-template/skeletons/devtools-README.md.tmpl`) the `requirements_register.py` row, the
+  settings and lock paragraphs, the guard's "What it cannot see", the `book defects classify` row and
+  `book verify --self-tests`; then run `python devtools/checks/check-rules.py --write` (the enforced-rule count
+  drops by one: `book impact` no longer counts as enforcing a rule).
+- Optional: in `docs/CLAUDE.md`, replace the copied "FSD wins" bullet with a link to
+  `.claude/book/rules.md#features` (D165).
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.20` by hand.
+
 **1.7.18** (book plugin v1.0.19): the guard refuses a git command or a branch built when it runs (`git "$x"
 origin main`, D147) and more credential read-outs (`gh auth status --show-token`, the macOS Keychain, `pass`,
 `op read`, `aws configure get`, an npm token, D148); its deadline no longer leaks between calls, so its own

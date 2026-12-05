@@ -192,11 +192,11 @@ One per feature, in [`plans/`](../../docs/plans/).
 
 - A plan is written before the code, from the template, with a row in
   [`project.md` Part 1](../../docs/project.md#part-1--features-and-phasing).
-- **Its Tasks section (§9 in a feature plan) is the feature's task list** — every task in build order, with its role (`BE`, `FE`,
+- **Its Tasks section (§9 in the template) is the feature's task list** — every task in build order, with its role (`BE`, `FE`,
   `QA`, `BA`, `DevOps`), status and Jira key, drafted from the FSD before the code. A task's
   status changes in the commit that changes it; `project.md`'s *Task progress* and *Open tasks*
   are generated from these tables *[enforced: `gen-task-rollup.py --check`, pre-commit + CI]*.
-- **The first line is the status line** — `Status · FSD § · Checked against FSD V<n> ·
+- **The first line is the status line** — `Status · Owner · FSD § · Checked against FSD V<n> ·
   FE guide · Depends on` — kept current.
 - **A built plan does not copy the code.** Routes, permissions and request shapes are
   `api/api-contracts.md` (generated); columns are

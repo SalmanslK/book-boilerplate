@@ -11,11 +11,7 @@ project, imported from `.claude/book/`; the boilerplate's own follow them.
 
 ## Requirements (`requirements/`, read-only)
 
-- **The FSD wins every conflict.** A design showing something the FSD does not specify
-  is not a requirement; where the FSD is silent, the supporting documents are the best
-  evidence (the specification itself); where it
-  contradicts itself, ask. The table is
-  [Which document wins](open-questions.md#which-document-wins).
+- **The FSD wins every conflict**: [the Book's rule](../.claude/book/rules.md#features).
 - **The FSD and the QA artifacts are live Google documents; our copies
   are snapshots.** They move without notice, and the BA answers in the FSD Doc's
   comment threads. A question that looks unanswered may have been answered since the

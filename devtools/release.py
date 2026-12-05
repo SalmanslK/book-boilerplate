@@ -9,7 +9,8 @@ what is left to do by hand (RELEASING.md).
 
 It writes: `version` and (with --plugin) `plugin_pin` in devtools/factory/book-template/manifest.toml,
 `book_version` in devtools/factory/factory.toml, the `"book_version"` values in the two test files, and (with
---plugin) the plugin `ref` in .claude/settings.json. It refuses unless this is the template's own repository and
+--plugin) the plugin `ref` in .claude/settings.json. A --plugin release must be newer than the current pin
+(the same one only with --allow-same-plugin). It refuses unless this is the template's own repository and
 every one of those places is found exactly where it is expected. Not shipped to projects.
 """
 from __future__ import annotations
@@ -48,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("version")
     parser.add_argument("--plugin", default=None, help="the book plugin release to pin, e.g. 1.0.18")
+    parser.add_argument("--allow-same-plugin", action="store_true",
+                        help="let --plugin name the release already pinned (never an older one)")
     parser.add_argument("--check", action="store_true", help="say what would change; write nothing")
     parser.add_argument("--root", default=str(ROOT))
     args = parser.parse_args(argv)
@@ -70,6 +73,14 @@ def main(argv: list[str] | None = None) -> int:
     if key(args.version) <= key(current.group(1)):
         print(f"release: {args.version} is not newer than the current {current.group(1)}", file=sys.stderr)
         return 2
+    if args.plugin:
+        pin = re.search(r'^plugin_pin = "(\d+\.\d+\.\d+)"', manifest.read_text(encoding="utf-8"), re.M)
+        if pin and (key(args.plugin) < key(pin.group(1))
+                    or (key(args.plugin) == key(pin.group(1)) and not args.allow_same_plugin)):
+            print(f"release: --plugin {args.plugin} is not newer than the current pin {pin.group(1)}"
+                  + ("" if key(args.plugin) < key(pin.group(1)) else
+                     " (--allow-same-plugin keeps the same pin on purpose)"), file=sys.stderr)
+            return 2
     planned: dict[str, str] = {}
     for rel, pattern, replacement, count in edits(args.version, args.plugin, current.group(1)):
         path = root / rel
@@ -85,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             (root / rel).write_bytes(text.encode("utf-8"))
     if not args.check:
         print(f"\nNext (RELEASING.md): the v{args.version} entry in UPGRADE-NOTES.md and the fixed defects' rows, the "
-              "self-tests and checks, then commit, fast-forward main, tag and push"
+              "local CI, then commit; the person fast-forwards main, tags and pushes"
               + (f"; then the plugin's v{args.plugin} pointing at this commit." if args.plugin else "."))
     return 0
 

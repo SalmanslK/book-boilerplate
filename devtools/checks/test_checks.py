@@ -578,6 +578,13 @@ class PrivateDataTests(RepoTestCase):
                 "+ from work\n")
         self.assertEqual(list(private_data.added_lines(diff)), [("abc", "f.txt", 2, "evil")])
 
+    def test_an_added_line_holding_a_form_feed_is_one_line(self):
+        # Book D160: splitlines() cut it at the form feed, so the text after it was never scanned.
+        diff = ("diff --git a/f.txt b/f.txt\r\n--- a/f.txt\r\n+++ b/f.txt\r\n@@ -0,0 +1,2 @@\r\n"
+                "+page one\x0cpage two\r\n+next\r\n")
+        self.assertEqual(list(private_data.added_lines(diff)),
+                         [(None, "f.txt", 1, "page one\x0cpage two"), (None, "f.txt", 2, "next")])
+
     # -- the archive and the client's documents: credentials only
 
     def test_a_credential_in_the_archive_or_requirements_is_found_but_a_home_path_is_not(self):
@@ -1605,6 +1612,13 @@ class RulesJudgeTests(RepoTestCase):
 
     def test_a_deleted_script_is_broken(self):
         self.assertIn("check-gone.py is gone", self.judge(": `check-gone.py`, CI")[2])
+
+    def test_the_templates_copy_of_a_deleted_script_does_not_keep_it(self):
+        # Book D158: `devtools/*/` once reached devtools/factory/book-template/packs/..., a copy nothing runs.
+        self.repo.write("devtools/factory/book-template/packs/dotnet/devtools/checks/check-dotnet.py", "")
+        self.assertIn("check-dotnet.py is gone", self.judge(": `check-dotnet.py`, CI")[2])
+        self.repo.write("devtools/checks/check-dotnet.py", "")
+        self.assertNotIn("check-dotnet.py is gone", self.judge(": `check-dotnet.py`, CI")[2])
 
     def test_a_script_run_only_in_a_comment_is_broken(self):
         pipelines = "steps:\n  - script:\n      # - python3 devtools/checks/check-x.py\n"
@@ -2691,6 +2705,17 @@ class SelfTestRunnerTests(unittest.TestCase):
         code, output = self.run_runner({"test_a.py": skipping})
         self.assertEqual(code, 1, output)
         self.assertIn("skipped=1", output)
+
+
+class LocalCiCarryTests(unittest.TestCase):
+    def test_a_carried_tier_copies_only_the_build_and_test_counts(self):
+        # Book D159: a stale "Self-tests <folder>:" or "AI files:" line was copied beside this run's own.
+        script = (HERE / "ci-local.sh").read_text(encoding="utf-8")
+        pattern = re.search(r"grep -vE '([^']+)' \"\$counts\"", script).group(1)
+        earlier = ["Tier: full (all)", "Repository checks: passed", "AI files: none changed",
+                   "Self-tests devtools/checks: Ran 9 tests", "Build: passed", "Unit tests: 12 passed"]
+        self.assertEqual([line for line in earlier if not re.search(pattern, line)],
+                         ["Build: passed", "Unit tests: 12 passed"])
 
 
 # ---------------------------------------------------------------- check-test-setup.py

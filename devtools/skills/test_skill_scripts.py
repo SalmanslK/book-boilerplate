@@ -179,6 +179,41 @@ class CloseDefectTests(unittest.TestCase):
         archive = (self.root / "docs/archive/defects-closed.md").read_text(encoding="utf-8")
         self.assertIn(r"| Fixed | The total a \| b is wrong | `src/a.py` | qa: T-1 |", archive)
 
+    def test_a_pipe_inside_backticks_is_refused_not_shifted(self):
+        # Book D161: the table splits on it when it renders, so the archived row's columns would move.
+        ledger = self.LEDGER.replace("`src/a.py`", "`a | b`")
+        (self.root / "docs/defects.md").write_text(ledger, encoding="utf-8")
+        done = self.close("--apply")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("inside backticks", done.stderr)
+        self.assertEqual((self.root / "docs/archive/defects-closed.md").read_text(encoding="utf-8"), self.ARCHIVE)
+
+    def test_a_rerun_after_the_archive_was_written_adds_no_second_row(self):
+        # Book D161: a run stopped between the two files left the row in both; the next one archived it again.
+        archive = self.ARCHIVE + "| D7 | 🟡 | Fixed | The total is wrong | `src/a.py` | qa: T-1 | Fixed in x. |\n"
+        (self.root / "docs/archive/defects-closed.md").write_text(archive, encoding="utf-8")
+        done = self.close("--apply")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("already in the archive", done.stdout)
+        written = (self.root / "docs/archive/defects-closed.md").read_text(encoding="utf-8")
+        self.assertEqual(written.count("| D7 |"), 1)
+        self.assertNotIn("| D7 |", (self.root / "docs/defects.md").read_text(encoding="utf-8"))
+
+    def test_each_file_keeps_its_own_line_endings(self):
+        (self.root / "docs/defects.md").write_bytes(self.LEDGER.replace("\n", "\r\n").encode("utf-8"))
+        (self.root / "docs/archive/defects-closed.md").write_bytes(self.ARCHIVE.encode("utf-8"))
+        self.assertEqual(self.close("--apply").returncode, 0)
+        self.assertNotIn(b"\r\n", (self.root / "docs/archive/defects-closed.md").read_bytes())
+        ledger = (self.root / "docs/defects.md").read_bytes()
+        self.assertEqual(ledger.count(b"\n"), ledger.count(b"\r\n"))
+
+    def test_a_ledger_with_no_table_is_refused_with_a_message(self):
+        (self.root / "docs/archive/defects-closed.md").write_text("# Closed\n\n## Fixed\n\nNone yet.\n",
+                                                                   encoding="utf-8")
+        done = self.close()
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("has no `| Id |` table", done.stderr)
+
 
 class HeadingGuardClaimsTests(unittest.TestCase):
     """book:trim's Phase 5 relies on --claims for passages whose claims did not change."""

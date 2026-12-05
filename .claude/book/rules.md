@@ -129,8 +129,8 @@ pre-commit and CI]*.
 
 - **Build before committing**; warnings are errors.
 - **Test what the change can break, not everything**: the fast suites and the touched module's tests before a
-  commit, the full suite when the change is cross-cutting *[enforced: `book impact`, which picks the local
-  run's tier]* (how: `tests/CLAUDE.md`).
+  commit, the full suite when the change is cross-cutting; `book impact` picks the local run's tier (how:
+  `tests/CLAUDE.md`).
 - **While CI is suspended, run `sh devtools/checks/ci-local.sh` on the commit before opening a pull request**
   and paste the *Local CI* section it prints into the description *[enforced: `book pr open`, local CI]*. It
   runs as deep as the change reaches ([the local run](../../devtools/README.md)).
@@ -173,7 +173,7 @@ Where the project tracks its work in Jira (`[jira]` in `devtools/factory/factory
   contract, behaviour that differs from a QA case, setup or data needed, known limitations — "none" rather than
   blank. A bug gets the short form: cause, fix, the FSD section it agrees with, how it was verified, notes.
 - **Read an issue with `book jira <key>`**, which can only read. **Link, don't copy.** **Never put credentials,
-  tokens, test passwords or customer data in Jira.** Claude drafts on request and posts only after approval.
+  tokens, test passwords or customer data in Jira.** Claude drafts on request; the person posts it.
 - **Claude never creates, edits or moves an issue** — in Jira or any other work tracker. It suggests one
   (`/book:progress` lists the tasks with no issue), and the person creates it and gives the key back.
 

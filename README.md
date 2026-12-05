@@ -26,7 +26,7 @@ Python 3.11+, git and a POSIX `sh` (on Windows, Git Bash's) are needed everywher
 | | Works | Not yet |
 |---|---|---|
 | Git host | Bitbucket: `book pr`, `book protection`, `book ai-files` | GitHub and others: those three commands stop and say so; the rest of the Book works |
-| OS | Windows (tested), Linux and macOS (the tools are standard-library Python and `sh`) | The FE-guides Drive publisher needs Windows PowerShell |
+| OS | Windows, Linux and macOS: the self-tests run on all three in `.github/workflows/self-tests.yml` (the tools are standard-library Python and `sh`) | The FE-guides Drive publisher needs Windows PowerShell |
 | Optional tools | `curl` (Bitbucket), `rclone` (Drive), `ssh` (the deploy pack), `pdftotext` (FSD PDFs) | — |
 
 **A new repository (greenfield):**

@@ -127,6 +127,20 @@ class DescriptionTests(unittest.TestCase):
                 self.assertEqual(len(bitbucket.description_problems(pr, ai_files=["CLAUDE.md"])), 1,
                                  "prose is not the line")
 
+    def test_an_ai_files_line_that_names_none_of_the_changed_files_is_refused(self):
+        # Book D159: "AI files: none changed", pasted from an earlier run, once passed.
+        changed = ["CLAUDE.md", ".claude/book/rules.md"]
+        for line in ("- AI files: none changed", "**AI files:** docs/project.md"):
+            with self.subTest(line):
+                pr = pull_request([], description=f"## Summary\nx\n\n## Test plan\ny\n\n{line}\n\nEffort: 1 hour")
+                problems = bitbucket.description_problems(pr, ai_files=changed)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("names neither the 2 file(s)", problems[0])
+        for line in ("- AI files: 2 changed (...)", "- AI files: .claude/book/rules.md and one more"):
+            with self.subTest(line):
+                pr = pull_request([], description=f"## Summary\nx\n\n## Test plan\ny\n\n{line}\n\nEffort: 1 hour")
+                self.assertEqual(bitbucket.description_problems(pr, ai_files=changed), [])
+
     def test_while_ci_is_off_a_local_ci_pass_for_the_head_commit_is_required(self):
         self.assertEqual(bitbucket.description_problems(pull_request([]), local_ci_required=False), [])
         missing = bitbucket.description_problems(pull_request([]), local_ci_required=True)

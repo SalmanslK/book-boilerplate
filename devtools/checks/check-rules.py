@@ -239,7 +239,10 @@ def judge(marker: str, classes: set[str], pipelines: str, precommit: str,
             if file in OPTIONAL_CHECKS and f"devtools/checks/{file}" in declined_checks(root):
                 ran.append("declined")  # the project declined the file: the rule holds where the project keeps it
                 continue
-            if not tracked(f"devtools/*/{file}", root) and not tracked(f"devtools/{file}", root):
+            # One folder deep only: `*` crosses `/`, and the template's copy (devtools/factory/book-template/...)
+            # is no check that runs (Book D158).
+            if (not [rel for rel in tracked(f"devtools/*/{file}", root) if rel.count("/") == 2]
+                    and not tracked(f"devtools/{file}", root)):
                 problems.append(f"{file} is gone")
                 continue
             for where, text in (("CI", pipelines), ("pre-commit", precommit)):
