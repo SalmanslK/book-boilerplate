@@ -64,6 +64,12 @@ def main(argv: list[str] | None = None) -> int:
     if not current:
         print("release: the manifest names no version", file=sys.stderr)
         return 1
+
+    def key(text: str) -> tuple[int, ...]:
+        return tuple(int(part) for part in text.split("."))
+    if key(args.version) <= key(current.group(1)):
+        print(f"release: {args.version} is not newer than the current {current.group(1)}", file=sys.stderr)
+        return 2
     planned: dict[str, str] = {}
     for rel, pattern, replacement, count in edits(args.version, args.plugin, current.group(1)):
         path = root / rel

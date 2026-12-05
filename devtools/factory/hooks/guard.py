@@ -704,6 +704,28 @@ def secret_copies(segments_: list[list[str]], powershell: bool) -> set[str]:
             return found
 
 
+# Password managers and tools that print a token they hold (Book D148). `pass` with no command prints an entry.
+PASS_LISTERS = frozenset({"ls", "list", "find", "search", "grep", "help", "version", "init", "--help", "--version"})
+
+
+def credential_tool_reads(name: str, lowered: list[str]) -> bool:
+    """Whether `name lowered...` prints a credential a tool holds: `gh auth status --show-token`, the macOS
+    Keychain's `-w`/`-g`, `secret-tool lookup`, `pass`, 1Password's `op read`, `aws configure get`, an npm token."""
+    flags = set(lowered)
+    return ((name == "gh" and lowered[:2] == ["auth", "status"] and bool(flags & {"--show-token", "-t"}))
+            or (name == "gh" and lowered[:2] == ["config", "get"] and any("token" in a for a in lowered[2:]))
+            or (name == "security" and lowered[:1] in (["find-generic-password"], ["find-internet-password"])
+                and bool(flags & {"-w", "-g"}))
+            or (name == "secret-tool" and lowered[:1] == ["lookup"])
+            or (name == "pass" and (not lowered or lowered[0] not in PASS_LISTERS))
+            or (name == "op" and (lowered[:1] in (["read"], ["inject"])
+                                  or (lowered[:2] == ["item", "get"] and "--reveal" in flags)))
+            or (name == "aws" and lowered[:1] == ["configure"] and len(lowered) > 1
+                and lowered[1] in ("get", "export-credentials"))
+            or (name in ("npm", "pnpm", "yarn") and lowered[:2] == ["config", "get"]
+                and any("_auth" in a or "token" in a for a in lowered[2:])))
+
+
 def private_shell_findings(argv: list[str], segment: list[str], cwd: str | None = None, powershell: bool = False,
                            secret_names: Iterable[str] = ()) -> list[Finding]:
     """Commands that would read or print a credential: the stores themselves, and the tools that dump them."""
@@ -730,7 +752,7 @@ def private_shell_findings(argv: list[str], segment: list[str], cwd: str | None 
             or (name in ("declare", "typeset", "export", "readonly") and "-p" in lowered
                 and any(SECRET_VARIABLE.search(arg) for arg in args if not arg.startswith("-"))) \
             or (name == "gcloud" and "auth" in lowered and any(a.startswith("print-") for a in lowered)) \
-            or (name == "az" and "get-access-token" in lowered) \
+            or (name == "az" and "get-access-token" in lowered)             or credential_tool_reads(name, lowered) \
             or name == "printenv" or segment == ["env"] or segment == ["set"] or segment in ENVIRONMENT_PRINTERS \
             or (name in ("get-childitem", "gci", "dir", "ls") and any(a.rstrip("/\\").lower() == "env:" for a in args)):
         return [private_finding("This command prints")]
@@ -3494,6 +3516,40 @@ def built_at_run_time(text: str) -> bool:
     return bool(EXPANSION.search(text) or CMD_EXPANSION.search(text) or SUBSTITUTION_WORD.search(text))
 
 
+READ_OPTIONS_WITH_VALUE = frozenset("adinNptu")
+
+
+def read_sets_unseen(args: list[str], raw_args: list[str], text: str) -> bool:
+    """Whether bash's `read` here sets a variable the text does not spell plainly: a name built when it runs, one
+    that is not a plain name, or REPLY (a `read` with no name) where the line uses it (Book D151)."""
+    names: list[tuple[str, str]] = []
+    index = 0
+    while index < len(args):
+        arg, raw = args[index], raw_args[index] if index < len(raw_args) else args[index]
+        if arg == "--":
+            names += [(word, raw_word) for word, raw_word in zip(args[index + 1:], raw_args[index + 1:])]
+            break
+        if arg.startswith("-") and len(arg) > 1:
+            letters = arg[1:]
+            for position, letter in enumerate(letters):
+                if letter in READ_OPTIONS_WITH_VALUE:
+                    attached = letters[position + 1:]
+                    if not attached:
+                        index += 1
+                        attached = args[index] if index < len(args) else ""
+                        raw = raw_args[index] if index < len(raw_args) else attached
+                    if letter == "a":
+                        names.append((attached, raw))
+                    break
+            index += 1
+            continue
+        names.append((arg, raw))
+        index += 1
+    if not names:
+        return bool(re.search(r"\bREPLY\b", text))
+    return any(built_at_run_time(raw) or not re.fullmatch(r"[A-Za-z_]\w*", word) for word, raw in names)
+
+
 class LineVariables:
     """
     The variables a command line sets, read strictly. A variable is trusted only when the line sets it
@@ -3550,7 +3606,13 @@ class LineVariables:
                 index += 1
             name, args, raw_args = (program(words[index]) if index < len(words) else ""), words[index + 1:], \
                 command.words[index + 1:]
-            if name in ("read", "mapfile", "readarray", "getopts", "let", "unset", "source", ".", "eval"):
+            # `read -r f` sets only `f`, which _bindings counts like any assignment: only a name built when it runs
+            # (`read "$(printf '\\x58')"`) or a bare `read` (REPLY) leaves the guard unable to say what it sets.
+            if name == "read":
+                if read_sets_unseen(args, raw_args, self.text):
+                    return True
+                continue
+            if name in ("mapfile", "readarray", "getopts", "let", "unset", "source", ".", "eval"):
                 return True
             if name == "printf" and any(re.fullmatch(r"-\w*v.*", arg) for arg in args):
                 return True
@@ -4506,6 +4568,15 @@ def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: 
             git_args = ["HEAD" if known_substitution(arg, inner, CURRENT_BRANCH) else arg for arg in args]
             sub_at = git_subcommand(git_args)
             sub = git_args[sub_at].lower() if sub_at < len(git_args) else ""
+
+            def built(position: int) -> bool:
+                word = raw_args[position] if position < len(raw_args) else ""
+                return bool(word) and bool((EXPANSION.search(word) and EXPANSION.search(expand_known(git_args[position])))
+                                           or SUBSTITUTION_WORD.search(word))
+
+            # `x=push; git "$x" origin main`: a git command built when it runs is not judged as `push` (Book D147).
+            if sub_at < len(git_args) and built(sub_at):
+                findings.append(hidden("The git command's name is built when it runs."))
             # The branch is read before the command runs: `git checkout main && git push` committed or pushed on
             # main unseen (Book D129). What follows a switch to a protected branch is judged as on it.
             fast_forward_only = sub == "pull" and "--ff-only" in git_args[sub_at + 1:]
@@ -4515,11 +4586,15 @@ def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: 
                     f"This command switches to {switched_to}, which is reached by pull request only, and then runs "
                     f"`git {sub}` there. Work on a branch of your own: `git checkout -b <branch>`.", None))
             if sub in ("checkout", "switch"):
-                target = next((arg for arg in git_args[sub_at + 1:] if not arg.startswith("-")), "")
+                at = next((i for i in range(sub_at + 1, len(git_args)) if not git_args[i].startswith("-")), None)
+                target = git_args[at] if at is not None else ""
                 creates = any(arg in ("-b", "-B", "-c", "-C", "--orphan") for arg in git_args[sub_at + 1:])
                 paths_only = "--" in git_args[sub_at + 1:]  # `git checkout main -- file` stays on this branch
                 if not creates and not paths_only and target in rules().protected_branches:
                     switched_to = target
+                elif not creates and not paths_only and at is not None and built(at):
+                    # `git checkout $(echo main) && git commit`: a branch the guard cannot name may be protected.
+                    switched_to = "a branch named when it runs"
             findings += git_findings(git_args, here, repo)
             if unwrapped.through_xargs and args[git_subcommand(args):][:1] == ["push"]:
                 findings.append(hidden("xargs adds this push's destination from its input."))
@@ -4845,6 +4920,14 @@ def did_not_run(tool: str, why: str, payload: dict | None = None, root: str | No
 
 
 def guard() -> int:
+    try:
+        return judge_call()
+    finally:
+        # One call's deadline: a process that judges again (the tests) starts without it (Book D150).
+        DEADLINE[0] = None
+
+
+def judge_call() -> int:
     try:
         # As UTF-8, which is what Claude Code sends: Windows' default codepage turned `…` into three
         # other characters, and a pattern then read text that was never written.

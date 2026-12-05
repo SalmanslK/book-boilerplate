@@ -4,6 +4,15 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.18** (book plugin v1.0.19): the guard refuses a git command or a branch built when it runs (`git "$x"
+origin main`, D147) and more credential read-outs (`gh auth status --show-token`, the macOS Keychain, `pass`,
+`op read`, `aws configure get`, an npm token, D148); its deadline no longer leaks between calls, so its own
+tests, and the local CI that runs them, stop failing on a busy machine (D150); a `while read -r f` loop no
+longer makes it refuse a write to `"$TEMP/..."` (D151). A test about the template's own plugin pin no longer runs in
+projects (D146); a project with the bitbucket pack is on Bitbucket whatever its `origin` URL (D149);
+`close_defect.py` reads bolded ids and escaped pipes (D150). A 1.7 project upgrades with `book upgrade --apply`;
+one whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.19` by hand.
+
 **1.7.17** (book plugin v1.0.18): asked in plain words to deploy, Claude answers first "type `/book:deploy`" and
 then stops, reading no deploy settings (`.claude/book/rules.md`). `devtools/release.py` bumps a release in the
 template's own repository (not shipped). Plugin v1.0.18's `/book:setup` installs this release, so a new Book no

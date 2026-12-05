@@ -170,6 +170,15 @@ class CloseDefectTests(unittest.TestCase):
                                "--root", str(self.root)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 1)
 
+    def test_a_bold_id_and_an_escaped_pipe_keep_the_columns(self):
+        # Book D150: `\|` split a cell, and a bolded id was "not an open row".
+        ledger = self.LEDGER.replace("| D7 |", "| **D7** |").replace("The total is wrong", r"The total a \| b is wrong")
+        (self.root / "docs/defects.md").write_text(ledger, encoding="utf-8")
+        done = self.close("--apply")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        archive = (self.root / "docs/archive/defects-closed.md").read_text(encoding="utf-8")
+        self.assertIn(r"| Fixed | The total a \| b is wrong | `src/a.py` | qa: T-1 |", archive)
+
 
 class HeadingGuardClaimsTests(unittest.TestCase):
     """book:trim's Phase 5 relies on --claims for passages whose claims did not change."""

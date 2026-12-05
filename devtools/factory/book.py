@@ -734,7 +734,10 @@ def n14_snapshots(ctx: Context) -> list[Line]:
 
 
 def on_bitbucket(ctx: Context) -> bool | None:
-    """Whether the repository's `origin` is on Bitbucket; None when it has no origin yet (Book D141)."""
+    """Whether the repository's `origin` is on Bitbucket; None when it has no origin yet (Book D141). The
+    bitbucket pack says so too: an ssh alias (`git@bb-work:team/x.git`) names no host (Book D149)."""
+    if "bitbucket" in (ctx.config.get("book", {}).get("packs") or []):
+        return True
     code, out = ctx.run(["git", "remote", "get-url", "origin"], ctx.root, 30)
     if code != 0 or not out.strip():
         return None

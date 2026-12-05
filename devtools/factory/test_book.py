@@ -336,7 +336,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.17"}}
+        version = {"book": {"book_version": "1.7.18"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1125,11 +1125,14 @@ class PinAndHost(unittest.TestCase):
         self.assertEqual(ref, "v" + book.load_manifest()["plugin_pin"])
 
     def test_the_host_is_read_from_origin(self):
-        def ctx(url, code=0):
-            return SimpleNamespace(root=HERE, run=lambda *a, **k: (code, url))
+        def ctx(url, code=0, packs=()):
+            return SimpleNamespace(root=HERE, run=lambda *a, **k: (code, url), config={"book": {"packs": list(packs)}})
         self.assertTrue(book.on_bitbucket(ctx("https://bitbucket.org/team/app.git")))
         self.assertFalse(book.on_bitbucket(ctx("https://github.com/o/r.git")))
         self.assertIsNone(book.on_bitbucket(ctx("", 2)))
+        # An ssh alias names no host; the bitbucket pack says it is Bitbucket (Book D149).
+        self.assertFalse(book.on_bitbucket(ctx("git@bb-work:team/app.git")))
+        self.assertTrue(book.on_bitbucket(ctx("git@bb-work:team/app.git", packs=["bitbucket"])))
 
 
 class BrownfieldSettings(unittest.TestCase):
@@ -2425,6 +2428,9 @@ class ReleaseScript(unittest.TestCase):
         self.assertEqual((repo / self.FILES[0]).read_bytes(), before)
         bad = subprocess.run([sys.executable, str(repo / "devtools/release.py"), "1.7"], capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2)
+        same = subprocess.run([sys.executable, str(repo / "devtools/release.py"), MANIFEST["version"], "--check"],
+                              capture_output=True, text=True)
+        self.assertEqual(same.returncode, 2, "a version no newer than the current one is refused (Book D150)")
 
 
 if not is_template_source():
@@ -2433,6 +2439,8 @@ if not is_template_source():
     del TheRealTemplate.test_init_installs_each_stack_and_pack_from_the_real_template
     # About the template's own copy list: a project's book-template is a copy it never installs from (Book D145).
     del ShippedImports.test_every_local_module_a_shipped_script_imports_is_shipped
+    # About the template's own settings: a project may pin another plugin release, which verify only names (Book D146).
+    del PinAndHost.test_this_repository_pins_the_release_its_manifest_names
     # devtools/release.py is the template's own tool; a project carries no copy.
     del ReleaseScript.test_it_bumps_the_version_and_the_pin_everywhere_and_nothing_else
     del ReleaseScript.test_check_writes_nothing_and_a_bad_version_is_refused

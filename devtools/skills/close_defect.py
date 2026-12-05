@@ -23,18 +23,24 @@ ARCHIVE = Path("docs/archive/defects-closed.md")
 
 
 def cells(line: str) -> list[str]:
-    """A markdown table row's cells, `|` inside backticks kept."""
-    parts, current, code = [], "", False
+    r"""A markdown table row's cells, `|` inside backticks and an escaped `\|` kept (Book D150)."""
+    parts, current, code, escaped = [], "", False, False
     for char in line.strip().strip("|"):
-        if char == "`":
+        if char == "`" and not escaped:
             code = not code
-        if char == "|" and not code:
+        if char == "|" and not code and not escaped:
             parts.append(current.strip())
             current = ""
         else:
             current += char
+        escaped = char == "\\" and not escaped
     parts.append(current.strip())
     return parts
+
+
+def row_id(cell: str) -> str:
+    """A row's id as written, with any bold or link around it taken off: `**D12**`, `[D12](#d12)`."""
+    return re.sub(r"^\[(.*)\]\(.*\)$", r"\1", cell.strip().strip("*").strip()).strip("*").strip().upper()
 
 
 def table_at(lines: list[str], header: int) -> tuple[list[str], int]:
@@ -94,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     header = first_table(ledger, open_at)
     columns, end = table_at(ledger, header)
-    found = next((i for i in range(header + 2, end + 1) if cells(ledger[i])[:1] == [wanted]), None)
+    found = next((i for i in range(header + 2, end + 1) if [row_id(c) for c in cells(ledger[i])[:1]] == [wanted]), None)
     if found is None:
         print(f"close_defect: {wanted} is not a row in docs/defects.md's Open table", file=sys.stderr)
         return 1
@@ -143,8 +149,9 @@ def main(argv: list[str] | None = None) -> int:
         text = "\n".join(lines)
         (root / path).write_bytes((text.replace("\n", "\r\n") if crlf else text).encode("utf-8"))
 
-    write(LEDGER, ledger)
+    # The archive first: stopped between the two, the defect is archived and still open, never lost.
     write(ARCHIVE, archive)
+    write(LEDGER, ledger)
     print("\nWritten. Run `python devtools/checks/check-book.py`.")
     return 0
 

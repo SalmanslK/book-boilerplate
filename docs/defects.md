@@ -177,3 +177,9 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D143** — the self-tests had never run outside one Windows machine. Fixed in v1.7.14.
 - **D144** — a hook test failed on Linux and macOS because its fixture lost the executable bit. Fixed in v1.7.15.
 - **D145** — the test counter read nothing on macOS, and a template-only test ran in projects. Fixed in v1.7.16.
+- **D146** — a template-only pin test ran in projects and failed on another plugin pin. Fixed in v1.7.18.
+- **D147** — a git command built at run time (`git "$x" origin main`) passed the guard. Fixed in v1.7.18.
+- **D148** — password managers and token printers were not refused. Fixed in v1.7.18.
+- **D149** — an ssh alias for Bitbucket made the owner checks N/A. Fixed in v1.7.18.
+- **D150** — small faults in close_defect.py, release.py and the guard's deadline in tests. Fixed in v1.7.18.
+- **D151** — any `read` made the guard refuse writes to `$TEMP/...`. Fixed in v1.7.18.

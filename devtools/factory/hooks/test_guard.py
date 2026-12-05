@@ -1289,6 +1289,21 @@ class UntestedRefusalsTests(unittest.TestCase):
                 self.assertIn(("private-settings", guard.DENY), rules(shell_call(command)))
         self.assertEqual(rules(shell_call("set -euo pipefail")), set())
 
+    def test_password_managers_and_token_printers(self):
+        # Book D148.
+        for command in ("gh auth status --show-token", "gh auth status -t", "gh config get oauth_token",
+                        "security find-generic-password -s jira -w", "security find-internet-password -g -s x",
+                        "secret-tool lookup service jira", "pass show work/jira", "pass work/jira",
+                        "op read op://vault/item/password", "op item get jira --reveal",
+                        "aws configure get aws_secret_access_key", "aws configure export-credentials",
+                        "npm config get //registry.npmjs.org/:_authToken"):
+            with self.subTest(command):
+                self.assertIn(("private-settings", guard.DENY), rules(shell_call(command)))
+        for command in ("gh auth status", "gh pr list", "pass ls", "op item list", "aws s3 ls",
+                        "npm config get registry", "security list-keychains"):
+            with self.subTest(command):
+                self.assertNotIn(("private-settings", guard.DENY), rules(shell_call(command)))
+
     def test_the_mode_falls_back_to_enforce(self):
         with tempfile.TemporaryDirectory() as folder:
             config = os.path.join(folder, "guard-config.json")
@@ -1813,6 +1828,20 @@ class VariableTrustTests(unittest.TestCase):
         self.assertIn(HIDDEN, rules(shell_call("shopt -s extglob; X='@(requirements)'; rm -rf $X")))
         self.assertIn(HIDDEN, rules(shell_call("IFS=_; X=bin_requirements; rm -rf $X")))
 
+    def test_a_read_of_plain_names_distrusts_only_those_names(self):
+        # Book D151: any `read` made every variable untrusted, so `while read -r f; …; done > "$TEMP/x"` was refused.
+        for command in ("find x -type f -print0 | while IFS= read -r -d '' f; do echo \"$f\"; done > \"$TEMP/local.txt\"",
+                        "while read -r line; do echo \"$line\"; done < in.txt > \"$HOME/out.txt\""):
+            with self.subTest(command):
+                self.assertNotIn(HIDDEN, rules(shell_call(command)))
+        for command in ("read -r d <<< requirements; rm -rf \"$d\"", "read TEMP <<< requirements; rm -rf \"$TEMP\"",
+                        "read -ra TEMP <<< requirements; rm -rf \"${TEMP}\"", "read <<< requirements; rm -rf \"$REPLY\"",
+                        "read -p 'dir? ' -r TEMP; rm -rf \"$TEMP\"",
+                        "echo requirements | while read -r TEMP; do rm -rf \"$TEMP\"; done"):
+            with self.subTest(command):
+                self.assertTrue(rules(shell_call(command)) & {HIDDEN, ("read-only", guard.DENY),
+                                                              ("unknown-checkout", guard.ASK)}, command)
+
     def test_a_name_the_line_can_set_unseen_distrusts_every_variable(self):
         # A name built when it runs need not be spelled anywhere for `read`, `printf -v` or `declare` to set it.
         for command, tool in (("X=bin; read \"$(printf '\\x58')\" <<< requirements; rm -rf $X", "Bash"),
@@ -2012,6 +2041,21 @@ class SwitchThenWriteTests(unittest.TestCase):
             with self.subTest(command):
                 self.assertNotIn(("commit-protected-branch", guard.DENY), rules(shell_call(command)))
 
+    def test_a_git_command_or_a_branch_built_when_it_runs_is_refused(self):
+        # Book D147: `git "$x" origin main` was judged as an unknown command, not as the push it is.
+        for command in ('x=push; git "$x" origin main', "cmd=push; git $cmd origin main",
+                        "git ${CMD:-push} origin main", "git $(echo push) origin main", "git `echo push` origin main",
+                        'git "$(printf push)" origin main', "git -C . $SUB origin main"):
+            with self.subTest(command):
+                self.assertIn(("hidden-command", guard.DENY), rules(shell_call(command)))
+        self.assertIn(("commit-protected-branch", guard.DENY),
+                      rules(shell_call("git checkout $(echo main) && git commit -m x")))
+        for command in ('git checkout -b "$NAME"', 'git commit -m "$MSG"', "git push origin feature/x",
+                        "git log --oneline -3", "git checkout '$literal' -- file.txt"):
+            with self.subTest(command):
+                self.assertNotIn(("hidden-command", guard.DENY), rules(shell_call(command)))
+                self.assertNotIn(("commit-protected-branch", guard.DENY), rules(shell_call(command)))
+
 
 class DeadlineTests(unittest.TestCase):
     """Book D131: a hook past Claude Code's time limit does not block, so a command past the guard's is refused."""
@@ -2023,6 +2067,15 @@ class DeadlineTests(unittest.TestCase):
 
     def test_without_a_deadline_the_command_is_judged(self):
         self.assertIn(("push-protected-branch", guard.DENY), rules(shell_call("git push origin HEAD:main")))
+
+    def test_a_calls_deadline_ends_with_the_call(self):
+        # Book D150: the deadline stayed set, so in a process that judged again (the test suite, past 20 s on a
+        # busy machine) every later command was refused as `hidden-command`.
+        payload = json.dumps(shell_call("git status")).encode("utf-8")
+        with mock.patch.object(sys, "stdin", mock.Mock(buffer=io.BytesIO(payload))), \
+                mock.patch.object(sys, "stdout", io.StringIO()):
+            self.assertEqual(guard.guard(), 0)
+        self.assertIsNone(guard.DEADLINE[0])
 
 
 class InlineCodeTests(unittest.TestCase):
