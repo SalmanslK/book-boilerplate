@@ -197,3 +197,9 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D163** — RELEASING contradicted the protected-main rule. Fixed in v1.7.19.
 - **D164** — the devtools README skeleton was out of step with the live copy. Fixed in v1.7.19.
 - **D165** — docs drift across architecture, project, rules, tests and archive docs. Fixed in v1.7.19.
+- **D166** — the release-script tests failed in every project. Fixed in v1.7.20.
+- **D167** — a declined file's template change went unreported, and a test read the declined `ci-local.sh`. Fixed in v1.7.20.
+- **D168** — verify failed on a skill folder holding only Python's cache. Fixed in v1.7.20.
+- **D169** — the upgrade's first commit failed on a stale rules table. Fixed in v1.7.20.
+- **D170** — the guard's `python -c` wording left out file writes. Fixed in v1.7.20.
+- **D171** — check-rules accepted `book impact` as an enforcer. Fixed in v1.7.20.

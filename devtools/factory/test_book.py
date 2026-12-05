@@ -336,7 +336,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.19"}}
+        version = {"book": {"book_version": "1.7.20"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -614,6 +614,12 @@ class EachCheck(BookCase):
         self.assertFails(book.n16_skills)
         shutil.rmtree(self.root / ".claude/skills/commit")
         self.assertPasses(book.n16_skills)
+        # Book D168: an old Book's skill folder holding only Python's cache is no skill; one with a stray file is.
+        self.write(".claude/skills/requirements-sync/scripts/__pycache__/sync.cpython-312.pyc", "")
+        self.assertPasses(book.n16_skills)
+        self.write(".claude/skills/requirements-sync/notes.md", "x\n")
+        self.assertFails(book.n16_skills)
+        shutil.rmtree(self.root / ".claude/skills/requirements-sync")
         # From v1.5 the template owns no skill: a Book with none of its own has no .claude/skills/ at all.
         shutil.rmtree(self.root / ".claude/skills")
         self.assertPasses(book.n16_skills)
@@ -2070,8 +2076,32 @@ class Upgrade(unittest.TestCase):
         self.assertIn("DECLINED  devtools/checks/new.py", lines)
         self.assertFalse((self.target / "devtools/checks/tool.py").exists())
         self.assertFalse((self.target / "devtools/checks/new.py").exists())
-        self.assertNotIn("devtools/checks/tool.py", report.split("For a person", 1)[-1] if "For a person" in report else "")
+        listed = report.split("For a person", 1)[-1].split("Diffs to decide on", 1)[0] if "For a person" in report else ""
+        self.assertNotIn("devtools/checks/tool.py", listed)
         self.assertIn("[book] declined names 1 file(s) the template does not own: devtools/checks/gone.py", report)
+        # Book D167: the template changed tool.py, which the project declined: its change is shown, to carry by hand.
+        self.assertIn("devtools/checks/tool.py: declined, and the template changed it from 1.0.0 to 1.1.0", report)
+        self.assertIn("+print('Acme tool, v2')", report.split("Diffs to decide on", 1)[1])
+        # new.py had no earlier copy: nothing changed under the project, nothing to carry.
+        self.assertNotIn("devtools/checks/new.py: declined", report)
+
+    def test_apply_rewrites_a_stale_rules_table_and_stages_it(self):
+        # Book D169: the new release's rules left the table stale, and the hook refused the upgrade's first commit.
+        # A stand-in check-rules.py: --check fails while the table reads "old", --write makes it "new".
+        self.write(self.target, "devtools/README.md", "table: old\n")
+        self.write(self.target, "devtools/checks/check-rules.py",
+                   "import sys, pathlib\np = pathlib.Path('devtools/README.md')\n"
+                   "if '--write' in sys.argv: p.write_text('table: new\\n')\n"
+                   "elif 'old' in p.read_text(): print('check-rules: the rules table is stale', file=sys.stderr); "
+                   "sys.exit(1)\n")
+        report = self.upgrade(apply=True)
+        self.assertIn("devtools/README.md: the rules table was stale after the update, rewritten", report)
+        self.assertEqual("table: new\n", self.read("devtools/README.md"))
+        staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=self.target, capture_output=True,
+                                text=True, check=True).stdout.split()
+        self.assertIn("devtools/README.md", staged)
+        # A current table is left alone, and nothing is said.
+        self.assertNotIn("rules table was stale", self.upgrade(apply=True))
 
     def test_a_book_that_never_recorded_its_stack_and_packs_is_told_to(self):
         config = self.target / "devtools/factory/factory.toml"
@@ -2503,9 +2533,9 @@ if not is_template_source():
     del ShippedImports.test_every_local_module_a_shipped_script_imports_is_shipped
     # About the template's own settings: a project may pin another plugin release, which verify only names (Book D146).
     del PinAndHost.test_this_repository_pins_the_release_its_manifest_names
-    # devtools/release.py is the template's own tool; a project carries no copy.
-    del ReleaseScript.test_it_bumps_the_version_and_the_pin_everywhere_and_nothing_else
-    del ReleaseScript.test_check_writes_nothing_and_a_bad_version_is_refused
+    # devtools/release.py is the template's own tool; a project carries no copy. The whole class goes, so a test
+    # added to it later cannot fail in every project (Book D166).
+    del ReleaseScript
 
 
 class AnotherRepositoryPrivateSettingsTests(unittest.TestCase):

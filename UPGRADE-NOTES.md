@@ -4,6 +4,20 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.20** (book plugin v1.0.21): the release-script tests no longer run in projects (D166), and the template's
+release now makes a project and runs its self-tests (`release.py --project-check`). The upgrade report shows the
+template's change to a file the project declined, to carry by hand, and the local-CI carry test no longer reads
+a declined `ci-local.sh` (D167); `book verify` no longer takes a skill folder holding only `__pycache__` for a
+skill (D168); `upgrade --apply` rewrites a stale rules table in `devtools/README.md` and stages it, so the
+upgrade's first commit passes the hook (D169); check-rules refuses `book impact` as a rule's enforcer (D171). A
+1.7 project upgrades with `book upgrade --apply`, then by hand:
+- In the project's own `CLAUDE.md` files, a rule marked `*[enforced: book impact…]*` now fails check-rules: name
+  the check that enforces it, or drop the marker; then `python devtools/checks/check-rules.py --write`.
+- In `devtools/README.md`, the guard's "What it cannot see" reads "runs unless it writes a file or matches a
+  known credential read" (D170).
+- A `[book] drift_accepted` entry or `declined` workaround added only for D166 or D167 comes out.
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.21` by hand.
+
 **1.7.19** (book plugin v1.0.20): the guard sees more ways onto a protected branch (`git checkout -`,
 `@{-N}`, `symbolic-ref`, rebase's branch, a fetch refspec, D152), more credential printers and the options
 around them (D153), commands run through wrappers such as `flock`, `uv run`, `op run`, `su -c` or `parallel`
@@ -15,7 +29,8 @@ to re-run (D161). A 1.7 project upgrades with `book upgrade --apply`, then by ha
   (`devtools/factory/book-template/skeletons/devtools-README.md.tmpl`) the `requirements_register.py` row, the
   settings and lock paragraphs, the guard's "What it cannot see", the `book defects classify` row and
   `book verify --self-tests`; then run `python devtools/checks/check-rules.py --write` (the enforced-rule count
-  drops by one: `book impact` no longer counts as enforcing a rule).
+  drops by one: `book impact` no longer counts as enforcing a rule; drop the same marker from the project's
+  own `CLAUDE.md` files too).
 - Optional: in `docs/CLAUDE.md`, replace the copied "FSD wins" bullet with a link to
   `.claude/book/rules.md#features` (D165).
 - One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.20` by hand.

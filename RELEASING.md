@@ -20,6 +20,8 @@ On the work branch, with every change committed and reviewed:
 3. Run `sh devtools/checks/ci-local.sh --full`: it runs the repository checks (`check-book.py`, `check-skills.py`,
    `check-private-data.py --tracked`, `check-rules.py --check` and the rest) and the four self-test suites
    (`[commands] self_tests`); all pass, none skipped. Over uncommitted work it records no PASS and exits 3.
+   Then `python devtools/release.py --project-check`: it makes a project from this template and runs its four
+   suites there, so a test only the template can pass is caught before a project finds it (D166).
 4. Commit as `Release Book vX.Y.Z: <what> (D…); pins plugin v1.0.N` (the hooks run). Then **the person**
    fast-forwards `main` to it, tags `vX.Y.Z`, and pushes `main` and the tag, by hand: `main` is reached by
    pull request only, and the guard refuses an agent's push to it, so this is the one move onto `main` a

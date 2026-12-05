@@ -212,6 +212,10 @@ def test_classes(root: Path = ROOT) -> set[str]:
     return names
 
 
+# Book commands that decide what runs, but refuse nothing: a rule they are named as enforcing is not enforced.
+PICKS_ONLY = {"impact": "it only picks the local CI tier"}
+
+
 def judge(marker: str, classes: set[str], pipelines: str, precommit: str,
           root: Path = ROOT) -> tuple[list[str], list[str], list[str]]:
     # A branch pattern (`fix/*`) says where the rule applies, not what enforces it.
@@ -302,7 +306,10 @@ def judge(marker: str, classes: set[str], pipelines: str, precommit: str,
                 ran.append("book pr open")
         elif name.startswith(("factory ", "book ")):
             command = name.split()[1]
-            if f'add_parser("{command}"' not in live(read("devtools/factory/factory.py", root)):
+            if command in PICKS_ONLY:
+                # It chooses what the local CI runs and refuses nothing, so it holds no rule (Book D171).
+                problems.append(f"book {command} enforces nothing: {PICKS_ONLY[command]} — name the check that does")
+            elif f'add_parser("{command}"' not in live(read("devtools/factory/factory.py", root)):
                 problems.append(f"book has no {command} command")
             # CI runs the command as book.py: from v1.5 factory.py is no command, so a pipeline still running
             # factory.py runs nothing.

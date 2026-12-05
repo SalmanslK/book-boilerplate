@@ -132,8 +132,8 @@ through `run_guard.py`, which keeps its compiled form between calls.
 
 **What it cannot see.** It judges each call as written, before it runs. A script the session wrote and
 then runs (`python fix.py`, `./x.sh`) does what is inside it, which the guard never reads. Code given on
-the command line asks a person (`node -e`, `perl -e`), except `python -c`, which runs unless it matches a
-known credential read: code that builds a name at run time (`'JIRA_'+'TOKEN'`) is not caught. Server-side branch protection and the pull
+the command line asks a person (`node -e`, `perl -e`), except `python -c`, which runs unless it writes a
+file or matches a known credential read: code that builds a name at run time (`'JIRA_'+'TOKEN'`) is not caught. Server-side branch protection and the pull
 request's review stay the real backstop: the guard is a first line, not the last.
 
 ## `factory/book-template/` — the template and the packs

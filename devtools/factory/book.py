@@ -808,7 +808,10 @@ def n16_skills(ctx: Context) -> list[Line]:
     # The Book's skills are the plugin's: `.claude/skills/` holds only the project's own, and may be absent.
     folder = ctx.root / ".claude" / "skills"
     problems = []
-    present = sorted(p.name for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
+    # A folder holding only Python's cache (an old Book's skill script, run once) is no skill (Book D168).
+    present = sorted(p.name for p in folder.iterdir() if p.is_dir() and any(
+        f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc" for f in p.rglob("*"))) \
+        if folder.is_dir() else []
     for skill in present:
         text = ctx.text(f".claude/skills/{skill}/SKILL.md")
         if text is None:
@@ -1872,6 +1875,14 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
                 and same_text(project, old_files.get(rel))):
             status = RETIRED  # the Book's own template copy, unchanged and read by nothing: --apply removes it
         rows.append((status, rel))
+        if (status == DECLINED and known and rel in old_files and rel in new_files
+                and not same_text(old_files[rel], new_files[rel])):
+            # The project owns its copy, but the template's change may still apply to it (Book D167).
+            notes.append(f"{CONFIRM} {rel}: declined, and the template changed it from {installed} to {new_version}: "
+                         "carry what still applies by hand (its diff is under Diffs to decide on)")
+            diffs.append(f"# {rel}: declined, so never written. What the template changed, to carry over by hand "
+                         "where it still applies:\n" +
+                         diff(rel, old_files[rel], new_files[rel], f"template {installed}", f"template {new_version}"))
         if status in (BEHIND, NEW):
             routine.append(diff(rel, project, new_files[rel], "project", f"template {new_version}"))
         elif status == UNKNOWN:
@@ -2047,12 +2058,14 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
                 out.append(f"{CONFIRM} {rel}: settled by hand ({kept_as}), so check-book's drift check reports it: "
                            "list it under [book] declined if the project now owns it, or under [book] "
                            "drift_accepted with a reason until the Book takes the change.")
+        out += refresh_rules_table(target, run)
     kept = [(s, r) for s, r in rows if s in FOR_A_PERSON]
     if kept:
         out += ["", "For a person (never overwritten or deleted by upgrade):",
                 *[f"{s:<9} {r}" for s, r in kept]]
     if diffs:
-        out += ["", "Diffs to decide on (CONFLICT, CHANGED, UNKNOWN and the 1.6 move):", "", *diffs]
+        out += ["", "Diffs to decide on (CONFLICT, CHANGED, UNKNOWN, a DECLINED file the template changed, and the "
+                    "1.6 move):", "", *diffs]
     return "\n".join(out).rstrip() + "\n", True
 
 
@@ -2432,6 +2445,33 @@ def long_lived_notes(target: Path, config: dict, run: Runner) -> list[str]:
 # What /book:deploy reads from [deploy]: what deploy.py needs before it runs (`target()`), and the keys v1.4.0
 # added for the skill's project facts, which a Book from before it has not got.
 DEPLOY_ADDED = ("runbook", "audit_record")
+
+
+RULES_SCRIPT = "devtools/checks/check-rules.py"
+RULES_TABLE = "devtools/README.md"
+
+
+def refresh_rules_table(target: Path, run: Runner) -> list[str]:
+    """
+    After --apply: the new release's rules leave devtools/README.md's rules table stale, and the pre-commit hook's
+    `check-rules --check` refuses the upgrade's first commit (Book D169). The table is generated, so --apply
+    rewrites it with the project's own (just updated) check-rules.py and stages it.
+    """
+    if not (target / RULES_SCRIPT).is_file() or not (target / RULES_TABLE).is_file():
+        return []
+    code, text = run([sys.executable, RULES_SCRIPT, "--check"], target, CHECK_SECONDS)
+    if code == 0 or "is stale" not in text:
+        return []
+    before = (target / RULES_TABLE).read_bytes()
+    run([sys.executable, RULES_SCRIPT, "--write"], target, CHECK_SECONDS)
+    if (target / RULES_TABLE).read_bytes() == before:
+        return [f"{WRONG} {RULES_TABLE}'s rules table is stale and `check-rules.py --write` did not rewrite it: "
+                "run it by hand before the first commit"]
+    code, text = run(["git", "add", "--", RULES_TABLE], target, 60)
+    if code != 0:
+        return [f"{WRONG} git add {RULES_TABLE}: {(text.splitlines() or [''])[-1][:160]}"]
+    return [f"{RULES_TABLE}: the rules table was stale after the update, rewritten by `check-rules.py --write` "
+            "(staged)"]
 
 
 def declined_rules_notes(target: Path, config: dict) -> list[str]:

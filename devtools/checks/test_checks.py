@@ -1567,15 +1567,24 @@ class RulesJudgeTests(RepoTestCase):
         self.assertEqual(self.judge(": `book pr open`, local CI")[2], [])
 
     def test_a_book_command_marker_is_judged_under_either_name(self):
-        self.repo.write("devtools/factory/factory.py", 'sub.add_parser("impact")\n')
-        self.assertEqual(self.judge(": `book impact`")[2], [])
-        self.assertEqual(self.judge(": `factory impact`")[2], [])
+        self.repo.write("devtools/factory/factory.py", 'sub.add_parser("ai-files")\n')
+        self.assertEqual(self.judge(": `book ai-files`")[2], [])
+        self.assertEqual(self.judge(": `factory ai-files`")[2], [])
         self.assertEqual(self.judge(": `book gone`")[2], ["book has no gone command"])
-        self.assertEqual(self.judge(": `book impact`, CI")[2], ["CI does not run book impact"])
-        self.assertEqual(self.judge(": `book impact`, CI", "      - python3 devtools/book.py impact --ci\n")[2], [])
+        self.assertEqual(self.judge(": `book ai-files`, CI")[2], ["CI does not run book ai-files"])
+        self.assertEqual(self.judge(": `book ai-files`, CI", "      - python3 devtools/book.py ai-files\n")[2], [])
         # From v1.5 factory.py is no command: a pipeline still running it runs nothing.
-        self.assertEqual(self.judge(": `book impact`, CI", "      - python3 devtools/factory/factory.py impact --ci\n")[2],
-                         ["CI does not run book impact"])
+        self.assertEqual(self.judge(": `book ai-files`, CI", "      - python3 devtools/factory/factory.py ai-files\n")[2],
+                         ["CI does not run book ai-files"])
+
+    def test_book_impact_is_no_enforcer(self):
+        # Book D171: it picks the local CI tier and refuses nothing; a project's own marker naming it was counted.
+        self.repo.write("devtools/factory/factory.py", 'sub.add_parser("impact")\n')
+        for marker in (": `book impact`", ": `factory impact`, CI"):
+            with self.subTest(marker):
+                problems = self.judge(marker, "      - python3 devtools/book.py impact --ci\n")[2]
+                self.assertEqual(len(problems), 1)
+                self.assertIn("book impact enforces nothing", problems[0])
 
     def test_the_ai_files_fallback_to_an_older_destination_is_no_problem_and_no_proof(self):
         # The AI-files step runs the destination's own factory.py on a branch older than v1.4.0: deliberate. With
@@ -2716,6 +2725,18 @@ class LocalCiCarryTests(unittest.TestCase):
                    "Self-tests devtools/checks: Ran 9 tests", "Build: passed", "Unit tests: 12 passed"]
         self.assertEqual([line for line in earlier if not re.search(pattern, line)],
                          ["Build: passed", "Unit tests: 12 passed"])
+
+
+def project_declines(rel: str) -> bool:
+    """Whether this checkout's `[book] declined` names `rel`: the project's own copy, which the Book never tests."""
+    sys.path.insert(0, str(HERE.parent / "factory"))
+    import book_config
+    return rel in book_config.declined_files(book_config.load(HERE.parents[1]).get("book") or {})
+
+
+# Book D167: a project that declines ci-local.sh keeps its own script, which owes the Book's grep nothing.
+if project_declines("devtools/checks/ci-local.sh"):
+    del LocalCiCarryTests
 
 
 # ---------------------------------------------------------------- check-test-setup.py
