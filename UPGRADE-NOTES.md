@@ -4,12 +4,13 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
-**1.7.21**: `book deploy check` no longer stops on a box with a slow disk (D172). `docker system df` has its own
-time limit and only warns when it runs out; an SSH call with no limit of its own (the probe, the `--fix`
-commands, the settings check, the smoke lock) takes `[deploy] ssh_seconds`; a probe that is cut off says
-which step it was in. A 1.7 project upgrades with `book upgrade --apply`; nothing by hand. A box whose probe
-still runs out of time raises `ssh_seconds` (default 120) or `docker_df_seconds` (default 30) in `factory.toml`
-`[deploy]`.
+**1.7.21** (book plugin v1.0.22): `book deploy check` no longer stops on a box with a slow disk (D172).
+`docker system df` has its own time limit and only warns when it runs out; an SSH call with no limit of its own
+(the probe, the `--fix` commands, the settings check, the smoke lock) takes `[deploy] ssh_seconds`; a probe that
+is cut off says which step it was in. A 1.7 project upgrades with `book upgrade --apply`, then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.22` by hand.
+- A box whose probe still runs out of time raises `ssh_seconds` (default 120) or `docker_df_seconds` (default
+  30) in `factory.toml` `[deploy]`.
 
 **1.7.20** (book plugin v1.0.21): the release-script tests no longer run in projects (D166), and the template's
 release now makes a project and runs its self-tests (`release.py --project-check`). The upgrade report shows the
