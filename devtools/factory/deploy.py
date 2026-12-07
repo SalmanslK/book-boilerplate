@@ -54,7 +54,8 @@ SHA = re.compile(r"^[0-9a-f]{7,40}$")
 STATE_NAME = "factory-deploy.json"
 LEDGER_NAME = "deploy-ledger.jsonl"
 DEFAULT_PRIVATE_SETTINGS = "~/.ai-factory/local.toml"  # factory.py's, when factory.toml names none
-SSH_SECONDS = 120
+SSH_SECONDS = 120  # one SSH call; factory.toml [deploy] ssh_seconds changes it for a slow box
+DOCKER_DF_SECONDS = 30  # `docker system df` alone, inside the probe: [deploy] docker_df_seconds
 BUILD_SECONDS = 3600  # `up -d --build` builds the image from source on the box
 TEST_SECONDS = 3600
 DAY_MINUTES = 26 * 60  # a nightly job is "fresh" for 26 hours: a day and a margin
@@ -82,8 +83,11 @@ def run(argv: list[str], *, cwd: Path | None = None, stdin: str | None = None, t
                               capture_output=True, timeout=timeout, env=env)
     except FileNotFoundError:
         return Done(127, f"{argv[0]} is not installed or not on PATH")
-    except subprocess.TimeoutExpired:
-        return Done(124, f"{argv[0]} did not finish within {timeout} s")
+    except subprocess.TimeoutExpired as late:
+        # Keep what it printed before the limit: the probe's sections then say which step it was in.
+        partial = ((late.stdout or b"") + (late.stderr or b"")).decode("utf-8", errors="replace")
+        partial = partial.replace("\r\n", "\n").rstrip()
+        return Done(124, (partial + "\n" if partial else "") + f"{argv[0]} did not finish within {timeout} s")
     out = (done.stdout + done.stderr).decode("utf-8", errors="replace").replace("\r\n", "\n")
     return Done(done.returncode, out.rstrip())
 
@@ -210,11 +214,22 @@ def target(config_raw: dict, env: str, branch: str) -> Target:
                   api_port=int(table["api_port"]), public_url=table.get("public_url", ""), raw=deploy)
 
 
-def ssh(t: Target, script: str, timeout: int = SSH_SECONDS) -> Done:
+def seconds(t: Target, key: str, default: int) -> int:
+    """A time limit from factory.toml [deploy]: a whole number of seconds above zero."""
+    value = t.raw.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise DeployError(f"factory.toml [deploy] {key} = {value!r}: give a whole number of seconds above 0.")
+    return value
+
+
+def ssh(t: Target, script: str, timeout: int | None = None) -> Done:
     """
     One remote shell, the script on stdin. BatchMode: a missing key fails at once instead of waiting
-    on a password prompt — the key is the only way in, and a password is never accepted.
+    on a password prompt — the key is the only way in, and a password is never accepted. With no
+    timeout given, the limit is [deploy] ssh_seconds.
     """
+    if timeout is None:
+        timeout = seconds(t, "ssh_seconds", SSH_SECONDS)
     return RUN(["ssh", "-i", t.key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", f"{t.user}@{t.host}",
                 "bash -l -s"], stdin=script, timeout=timeout)
 
@@ -273,13 +288,21 @@ def probe_script(t: Target) -> str:
     d = t.raw
     q = shlex.quote
     backups = d.get("backup_root", "")
+    df = 'docker system df --format "{{.Type}} {{.Size}} reclaimable {{.Reclaimable}}"'
+    df_limit = seconds(t, "docker_df_seconds", DOCKER_DF_SECONDS)
     lines = ["set +e", f"D={q(t.directory)}; P={q(t.project)}",
              'echo "== env"', 'test -f "$D/.env" && echo "env ok" || echo MISSING',
              # The commit the server runs now. Read here, before the settings check pulls the new one into the
              # same checkout: read later, it is the new commit, and a revert would rebuild what just failed.
              'echo "== head"', 'git -C "$D" rev-parse HEAD 2>&1',
              'echo "== disk"', "df -BG --output=avail / | tail -1",
-             'docker system df --format "{{.Type}} {{.Size}} reclaimable {{.Reclaimable}}"',
+             # Docker's own disk use, for the person only: on a slow disk it can outlast the whole SSH call,
+             # so it has its own limit, and running out of it is a warning; the free space is df's, above.
+             'echo "== docker-df"',
+             # -k: a docker client that ignores the stop signal is killed 5 s later (exit 137).
+             f"if command -v timeout >/dev/null 2>&1; then timeout -k 5 {df_limit} {df}; rc=$?; "
+             f'case $rc in 124|137) echo "TIMED OUT after {df_limit} s";; esac; '
+             f'else echo "NO TIMEOUT: the box has no timeout command, so this ran without a limit"; {df}; fi',
              'echo "== backups"']
     if backups:
         # Cron appends every backup's output to cron.log, which nobody reads: a deploy is the one routine
@@ -387,7 +410,13 @@ def judge_probe(out: str, t: Target, today: datetime.datetime) -> tuple[list[tup
     fixes: list[str] = []
     backups: dict[str, str] = {}
     if "end" not in found:
-        return [("BLOCK", "the probe of the box did not finish — its output stopped early:\n" + out[-800:])], [], {}
+        step = f" in its '{list(found)[-1]}' step" if found else " before its first step"
+        slow = ""
+        if "did not finish within" in out:
+            slow = (" A slow box can need longer: raise factory.toml [deploy] ssh_seconds (now "
+                    f"{seconds(t, 'ssh_seconds', SSH_SECONDS)}).")
+        return [("BLOCK", f"the probe of the box did not finish — it stopped{step}.{slow} Its output:\n"
+                          + out[-800:])], [], {}
     if found.get("env", [""])[:1] != ["env ok"]:
         findings.append(("BLOCK", f"{t.directory}/.env is missing. This deploys to an environment that exists; "
                                   "first-time setup is the deployment plan's runbook, not a deploy."))
@@ -402,7 +431,14 @@ def judge_probe(out: str, t: Target, today: datetime.datetime) -> tuple[list[tup
                                   "to the person — it removes every dangling image on the box, QA's too, so it is "
                                   "their decision, never this deploy's."))
     else:
-        findings.append(("OK", f"disk: {match.group(1)} GB free" + "".join(f"; {line}" for line in disk[1:])))
+        usage = disk[1:] + [line for line in found.get("docker-df", []) if not line.startswith(("TIMED OUT", "NO TIMEOUT"))]
+        findings.append(("OK", f"disk: {match.group(1)} GB free" + "".join(f"; {line}" for line in usage)))
+    for line in found.get("docker-df", []):
+        if line.startswith("TIMED OUT"):
+            findings.append(("WARN", f"Docker's disk use not read: `docker system df` timed out "
+                                     f"({line[len('TIMED OUT '):]}); the free space above is df's, so the check goes on"))
+        elif line.startswith("NO TIMEOUT"):
+            findings.append(("WARN", "`docker system df` ran without its time limit: " + line[len("NO TIMEOUT: "):]))
     for line in found.get("backups", []):
         env, _, rest = line.partition(" ")
         state = "fresh" if "age=fresh" in rest else re.search(r"age=(\w+)", rest).group(1) if "age=" in rest else "?"

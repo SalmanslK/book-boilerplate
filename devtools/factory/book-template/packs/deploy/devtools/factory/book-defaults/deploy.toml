@@ -8,6 +8,11 @@
 [deploy]
 backup_environments = ["dev", "qa"]
 min_free_gb = 10
+# Time limits, in seconds: an SSH call to the box with no limit of its own (the check's probe among them),
+# and `docker system df` inside the probe, which only warns when it runs out. Raise ssh_seconds in factory.toml
+# for a box with a slow disk.
+ssh_seconds = 120
+docker_df_seconds = 30
 bind_mounts = []
 volumes = []
 settings_check = "devtools/checks/check-required-settings.sh"

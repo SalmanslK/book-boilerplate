@@ -203,3 +203,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D169** — the upgrade's first commit failed on a stale rules table. Fixed in v1.7.20.
 - **D170** — the guard's `python -c` wording left out file writes. Fixed in v1.7.20.
 - **D171** — check-rules accepted `book impact` as an enforcer. Fixed in v1.7.20.
+- **D172** — `book deploy check` timed out on a box with a slow disk, so a deploy could not pass its first step. Fixed in v1.7.21.
