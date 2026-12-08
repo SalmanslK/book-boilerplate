@@ -207,6 +207,34 @@ class CloseDefectTests(unittest.TestCase):
         ledger = (self.root / "docs/defects.md").read_bytes()
         self.assertEqual(ledger.count(b"\n"), ledger.count(b"\r\n"))
 
+    def test_a_row_in_a_later_holder_table_is_closed_there(self):
+        # Book D173: a ledger grouped by holder has one table per person; only the first was searched.
+        holders = ("# Defects\n\n## Open\n\n### Asad\n\n| Id | Sev | Status | Type | Source | Defect | Where | Note |\n"
+                   "|---|---|---|---|---|---|---|---|\n"
+                   "| D5 | 🔵 | Open | bug | dev | Another one | `src/b.py` | found 2026-11-30 |\n\n"
+                   "### Sara\n\n| Id | Sev | Status | Type | Source | Defect | Where | Note |\n"
+                   "|---|---|---|---|---|---|---|---|\n"
+                   "| D7 | 🟡 | Open | bug | qa: T-1 | The total is wrong | `src/a.py` | found 2026-12-01 |\n\n"
+                   "## Fixed\n\n- **D3** — an old one. Fixed in v1.\n")
+        (self.root / "docs/defects.md").write_text(holders, encoding="utf-8")
+        done = self.close("--apply")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        ledger = (self.root / "docs/defects.md").read_text(encoding="utf-8")
+        self.assertNotIn("| D7 |", ledger)
+        self.assertIn("| D5 |", ledger)
+        # The emptied table keeps a row, under its own heading; the other holder's table is untouched.
+        self.assertLess(ledger.index("### Sara"), ledger.index("*None open*"))
+        self.assertLess(ledger.index("*None open*"), ledger.index("## Fixed"))
+        self.assertIn("| D7 | 🟡 | Fixed |", (self.root / "docs/archive/defects-closed.md").read_text(encoding="utf-8"))
+
+    def test_a_table_after_the_open_section_is_not_searched(self):
+        # The Fixed section or an archive note below `## Open` holds no open row, even in a table headed `| Id |`.
+        ledger = self.LEDGER.replace("| D7 |", "| D8 |") + "\n## Notes\n\n| Id | Note |\n|---|---|\n| D7 | x |\n"
+        (self.root / "docs/defects.md").write_text(ledger, encoding="utf-8")
+        done = self.close("--apply")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("is not a row in any of", done.stderr)
+
     def test_a_ledger_with_no_table_is_refused_with_a_message(self):
         (self.root / "docs/archive/defects-closed.md").write_text("# Closed\n\n## Fixed\n\nNone yet.\n",
                                                                    encoding="utf-8")

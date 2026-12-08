@@ -102,14 +102,23 @@ def main(argv: list[str] | None = None) -> int:
     if open_at is None:
         print("close_defect: docs/defects.md has no `## Open` heading", file=sys.stderr)
         return 2
+    # The Open section runs to the next `## ` heading, and may hold several tables: a ledger grouped by who
+    # holds each defect has one per holder, under its own `### ` heading (Book D173).
+    open_end = next((i for i in range(open_at + 1, len(ledger)) if ledger[i].startswith("## ")), len(ledger))
     header = first_table(ledger, open_at)
-    if header is None:
+    if header is None or header >= open_end:
         print("close_defect: docs/defects.md has no `| Id |` table under `## Open`", file=sys.stderr)
         return 2
-    columns, end = table_at(ledger, header)
-    found = next((i for i in range(header + 2, end + 1) if [row_id(c) for c in cells(ledger[i])[:1]] == [wanted]), None)
+    found = None
+    while header is not None and header < open_end:
+        columns, end = table_at(ledger, header)
+        found = next((i for i in range(header + 2, end + 1)
+                      if [row_id(c) for c in cells(ledger[i])[:1]] == [wanted]), None)
+        if found is not None:
+            break
+        header = first_table(ledger, end + 1)
     if found is None:
-        print(f"close_defect: {wanted} is not a row in docs/defects.md's Open table", file=sys.stderr)
+        print(f"close_defect: {wanted} is not a row in any of docs/defects.md's Open tables", file=sys.stderr)
         return 1
     if code_span_pipe(ledger[found]):
         print(f"close_defect: {wanted}'s row has a `|` inside backticks that no backslash escapes, so the table "

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -41,6 +42,7 @@ os.environ.update({"GIT_CONFIG_COUNT": "2",
                    "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
                    "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0"})
 
+import book_config  # noqa: E402
 import factory  # noqa: E402
 import snapshots  # noqa: E402
 
@@ -186,6 +188,36 @@ class ImpactTests(unittest.TestCase):
 
     def test_an_unowned_integration_test_is_full(self):
         self.assertEqual(self.ci("tests/App.IntegrationTests/ForwardedHeadersTests.cs")["tier"], "full")
+
+    def test_a_smoke_test_alone_is_the_build_tier(self):
+        # Book D174: a smoke test no module owns ran the full tier, whose filter leaves it out anyway.
+        raw = dict(fixture_project.PROJECT, tier=dict(fixture_project.PROJECT["tier"], out_of_process=["**/Smoke/**"]))
+        result = factory.ci_tier(REAL_ROOT, factory.Config(raw), "HEAD",
+                                 ["tests/App.IntegrationTests/Smoke/AccountSmokeTests.cs"])
+        self.assertEqual((result["tier"], result["filter"]), ("build", ""))
+        self.assertIn("Smoke/AccountSmokeTests.cs", result["reason"])
+
+    def test_the_deploy_packs_default_reaches_a_projects_own_tier_table(self):
+        # The pack's [tier] default merges into the project's [tier] (high, medium, checks_only kept).
+        pack = tomllib.loads((REAL_ROOT / "devtools/factory/book-template/packs/deploy/devtools/factory/book-defaults/"
+                              "deploy.toml").read_text(encoding="utf-8"))
+        raw = book_config.merge(pack, fixture_project.PROJECT)
+        self.assertEqual(raw["tier"]["high"], fixture_project.PROJECT["tier"]["high"])
+        result = factory.ci_tier(REAL_ROOT, factory.Config(raw), "HEAD",
+                                 ["tests/App.IntegrationTests/Smoke/AccountSmokeTests.cs"])
+        self.assertEqual(result["tier"], "build")
+
+    def test_without_the_setting_an_unowned_smoke_test_stays_full(self):
+        self.assertEqual(self.ci("tests/App.IntegrationTests/Smoke/AccountSmokeTests.cs")["tier"], "full")
+
+    def test_a_smoke_test_with_an_unowned_integration_test_is_still_full(self):
+        raw = dict(fixture_project.PROJECT, tier=dict(fixture_project.PROJECT["tier"], out_of_process=["**/Smoke/**"]))
+        result = factory.ci_tier(REAL_ROOT, factory.Config(raw), "HEAD",
+                                 ["tests/App.IntegrationTests/Smoke/AccountSmokeTests.cs",
+                                  "tests/App.IntegrationTests/ForwardedHeadersTests.cs"])
+        self.assertEqual(result["tier"], "full")
+        self.assertIn("ForwardedHeadersTests.cs", result["reason"])
+        self.assertNotIn("Smoke", result["reason"])
 
     def test_full_runs_everything_but_smoke(self):
         result = self.ci("Directory.Packages.props", "docs/defects.md")

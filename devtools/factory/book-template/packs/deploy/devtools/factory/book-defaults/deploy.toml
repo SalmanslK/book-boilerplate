@@ -42,3 +42,10 @@ profile = ""
 settings_environment = "QA"
 api_port = 0
 public_url = ""
+
+# The local CI's tier (book impact --ci): integration tests the in-process filter never runs, globs. A change only
+# to them runs the build, not the full tier (Book D174). The dotnet pack puts smoke tests under Smoke/, each a
+# [SmokeTest] (.claude/book/dotnet/tests.md); a project that keeps them elsewhere replaces the list in factory.toml
+# [tier]. A cross_cutting glob, a [tier] high pattern or a module match still wins over this list.
+[tier]
+out_of_process = ["**/Smoke/**"]

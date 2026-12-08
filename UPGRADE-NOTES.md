@@ -4,6 +4,18 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.22** (book plugin v1.0.23): `close_defect.py` finds a defect in any table under `## Open`, so a ledger
+grouped by holder closes rows under every heading (D173). A change only to a smoke test (`[tier] out_of_process`,
+from the deploy pack: `**/Smoke/**`) runs the build tier, not the full one (D174). The guard's refusal of a change
+to `requirements/` now says that a file put there by mistake, or a snapshot to replace, is the person's to move
+by hand (D175). A 1.7 project upgrades with `book upgrade --apply`, then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.23` by hand.
+- A project that keeps deployed-host tests outside a `Smoke` folder lists their globs in `factory.toml` `[tier]
+  out_of_process`; one that sets its own `[guard] read_only_reason` adds the D175 sentence to it.
+- A project with in-process tests under `Smoke/` (not `[SmokeTest]`) narrows that glob in `[tier] out_of_process`,
+  or keeps those files under an `[impact] cross_cutting` glob: cross_cutting, `[tier] high` and a module match
+  still win over `out_of_process`, so such a file keeps the full tier.
+
 **1.7.21** (book plugin v1.0.22): `book deploy check` no longer stops on a box with a slow disk (D172).
 `docker system df` has its own time limit and only warns when it runs out; an SSH call with no limit of its own
 (the probe, the `--fix` commands, the settings check, the smoke lock) takes `[deploy] ssh_seconds`; a probe that

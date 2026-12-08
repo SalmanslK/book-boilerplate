@@ -24,9 +24,6 @@ broken) · 🟠 high, fix before the next release · 🟡 medium, has a workarou
 | Id | Sev | Status | Type | Source | Defect | Where | Note |
 |---|---|---|---|---|---|---|---|
 | D97 | 🔵 | Open | tooling-ci | developer: the first project's Book upgrade | **Known limit:** a project cannot add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files, which then stop receiving the Book's updates | `.githooks/pre-commit`, `devtools/checks/ci-local.sh` | A settings hook for project checks is planned: [v1.7 plan task 3](plans/book-v1.7.md#3-tasks), designed in [v1.6 plan §9.2](plans/book-v1-6-common-split.md#92-planned-for-the-next-minor-release-project-checks-in-the-hooks); found 2026-11-24 |
-| D173 | 🟡 | Open | bug | developer: closing a project's defect | `close_defect.py` finds the defect only in the first `\| Id \|` table under `## Open`, so a ledger grouped by holder (one table per person) cannot close a defect under any later heading: it answers "D<n> is not a row in docs/defects.md's Open table" and the row has to be moved by hand | `devtools/skills/close_defect.py` (`main`: `first_table(ledger, open_at)`) | Look through every `\| Id \|` table between `## Open` and the next `## ` heading; a test with two holder tables. No FSD angle. *found 2026-12-08* |
-| D174 | 🔵 | Open | tooling-ci | developer: a project's local CI run | A change only to a deployed-host smoke test runs the full local CI tier (about 25 minutes) though that tier's own filter (`Category!=Smoke&Category!=S3`) leaves the changed test out: an integration-test file no module owns counts as reaching every module | `devtools/factory/factory.py` (`ci_tier`, the `stray` list) | A file under the integration folder that only a category the in-process filter excludes can run (the smoke folder) could take the checks tier plus the build, as docs do. No FSD angle. *found 2026-12-08* |
-| D175 | 🔵 | Open | tooling-ci | developer: a project's session | **Known limit:** the guard refuses every change to `requirements/` but a new file, so a session cannot move out a file added there by mistake, nor replace a snapshot in `requirements/qa-artifacts/` (refused on 1.7.21: `[read-only] … is a snapshot of a client document`); the person has to do it by hand, and no skill says so | the guard (`[read-only]` rule), `/book:check-sources` | Intended for client snapshots; what is missing is the person's route: say in the refusal and in `/book:check-sources` that a wrong addition is the person's to remove. No FSD angle. *found 2026-12-09* |
 
 ### Numbering
 
@@ -207,3 +204,6 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D170** — the guard's `python -c` wording left out file writes. Fixed in v1.7.20.
 - **D171** — check-rules accepted `book impact` as an enforcer. Fixed in v1.7.20.
 - **D172** — `book deploy check` timed out on a box with a slow disk, so a deploy could not pass its first step. Fixed in v1.7.21.
+- **D173** — close_defect found a defect only in the first Open table. Fixed in v1.7.22.
+- **D174** — a smoke-test-only change ran the full local CI tier. Fixed in v1.7.22.
+- **D175** — the guard's requirements/ refusal did not say the person fixes a wrong file by hand. Fixed in v1.7.22.

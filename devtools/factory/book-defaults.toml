@@ -44,7 +44,7 @@ skip_skeletons = []
 read_only = ["requirements/**"]
 # The trackers keep their current copy at a plain filename; add each one's exact path.
 read_only_maintained = ["requirements/read-me.txt", "requirements/**/read-me.txt"]
-read_only_reason = "is a snapshot of a client document and is read-only. Only /book:check-sources adds to requirements/, as a new file."
+read_only_reason = "is a snapshot of a client document and is read-only. Only /book:check-sources adds to requirements/, as a new file. A file put there by mistake, or a snapshot to replace, is the person's to move or replace by hand: ask them (Book D175)."
 # Files already on the base branch that are never changed, and files only a tool writes.
 applied = []
 applied_reason = "is already on the base branch. Never change it; add a new one."

@@ -1029,7 +1029,7 @@ def ci_tier(root: Path, config: Config, base: str, paths: list[str] | None = Non
     """
     How much of devtools/checks/ci-local.sh a change needs (docs/plans/local-ci-tiers.md §3): the
     highest tier any changed path reaches. Full for a cross-cutting or high-tier path, for an
-    integration test no module owns — the module map cannot say what such a file reaches — and for
+    integration test no module owns, unless `[tier] out_of_process` names it — the module map cannot say what such a file reaches — and for
     more than one module, which CLAUDE.md's testing rule runs in full.
     """
     report = impact(root, config, base, paths)
@@ -1037,7 +1037,11 @@ def ci_tier(root: Path, config: Config, base: str, paths: list[str] | None = Non
     high = [path for path in paths
             if any(re.search(pattern, path, re.IGNORECASE) for pattern in config.raw.get("tier", {}).get("high", []))]
     folder = integration_tests(config)
+    # Integration tests the in-process filter never runs (a deployed host's smoke tests): no tier's test run
+    # can reach them, so they do not reach every module; the build still compiles them (Book D174).
+    out_of_process = config.raw.get("tier", {}).get("out_of_process", [])
     stray = [path for path in paths if folder and path.startswith(folder)
+             and not any(glob_match(path, glob) for glob in out_of_process)
              and not any(re.search(m["match"], path, re.IGNORECASE) for m in config.modules)]
     if report["cross_cutting"] or high or stray:
         reached = list(dict.fromkeys(report["cross_cutting"] + high + stray))

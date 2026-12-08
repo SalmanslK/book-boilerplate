@@ -7,7 +7,7 @@
 # Bump `version` (semver, the same as factory.toml's book_version) with any change here, in
 # skeletons/ or in packs/; a copied Book carries the version it came from.
 
-version = "1.7.21"
+version = "1.7.22"
 
 # The guard hook's matcher must cover every tool it judges (N2).
 guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Read",
@@ -25,7 +25,7 @@ plugin = "book@book-plugins"
 # book:reviewer is the one agent the AI guide names (1.0.9).
 plugin_min = "1.0.9"
 # The plugin release this Book release pins in .claude/settings.json: verify names an older pin (Book D141).
-plugin_pin = "1.0.22"
+plugin_pin = "1.0.23"
 skills = []
 
 # P folders: kept in git even when empty (N19), created with a .gitkeep by init.
