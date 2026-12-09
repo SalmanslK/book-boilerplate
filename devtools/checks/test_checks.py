@@ -2746,9 +2746,19 @@ class LocalCiCarryTests(unittest.TestCase):
         # Book D176: a promotion PR names its destination, which the task-rows check compares with.
         script = (HERE / "ci-local.sh").read_text(encoding="utf-8")
         self.assertIn('gen-task-rollup.py --check --base "$base"', script)
+        self.assertIn('ai-files --list --base "$base"', script)
+        # The named base replaces base_ref; the tier reads what differs from it; no tier is carried from a run
+        # that may have compared with another base.
+        self.assertRegex(script, r'if \[ -n "\$given_base" \]; then\s+base="\$given_base"')
+        self.assertIn('fork="$(git merge-base "$base" HEAD)"', script)
+        self.assertRegex(script, r'diff --name-only "\$fork"\)"')
+        self.assertIn('impact --ci "$@"', script)
+        self.assertRegex(script, r'if \[ -z "\$full" \] && \[ -z "\$given_base" \] && \[ "\$previous_state" = PASS \]')
+        sh = find_sh()
+        self.assertIsNotNone(sh, "no POSIX sh: on Windows, Git for Windows provides it")
         for arguments in (["--base"], ["--bogus"]):
             with self.subTest(arguments=arguments):
-                done = subprocess.run(["sh", str(HERE / "ci-local.sh"), *arguments], capture_output=True, text=True)
+                done = subprocess.run([sh, str(HERE / "ci-local.sh"), *arguments], capture_output=True, text=True)
                 self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
                 self.assertIn("--base origin/<the PR's destination branch>", done.stdout)
 

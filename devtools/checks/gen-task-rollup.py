@@ -43,8 +43,8 @@ A task row keeps its number and is never deleted: `--check` compares each plan w
 the branch the pull request merges into — `--base <ref>`, or `base_ref` (origin/dev) when none is given; a
 promotion PR (qa into uat) names its destination, since dev holds rows the promoted branch has not reached
 yet (Book D176) — and fails a task number that was there and is gone, or a table with fewer rows. A row
-may change its status or its text; a plan origin/dev does not have is new and is not compared.
-Without origin/dev (no remote, not fetched, not a git repository) it says the comparison could not
+may change its status or its text; a plan the base does not have is new and is not compared.
+Without the base (no remote, not fetched, not a git repository) it says the comparison could not
 run, and skips it. This rule is enforced whatever derived_status_enforced says.
 """
 from __future__ import annotations

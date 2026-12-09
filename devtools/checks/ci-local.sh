@@ -121,7 +121,9 @@ if [ -z "$carried" ]; then
     set --
     if [ -n "$given_base" ]; then
         # `book impact` reads base_ref; a named base hands it what differs from that base instead.
-        promoted="$(git -c core.quotePath=false diff --name-only "$base...$commit")" || fail "git diff $base...HEAD"
+        # From the merge base to the working tree: committed and uncommitted, as `book impact` reads a branch.
+        fork="$(git merge-base "$base" HEAD)" || fail "no merge base between HEAD and $base"
+        promoted="$(git -c core.quotePath=false diff --name-only "$fork")" || fail "git diff $fork"
         while IFS= read -r path; do if [ -n "$path" ]; then set -- "$@" "$path"; fi; done <<EOF
 $promoted
 EOF
@@ -198,7 +200,7 @@ fi
 echo "Repository checks: passed" >> "$summary"
 # Which files that steer the AI the branch changed: `book pr open` refuses a description without
 # this line when there are any, so an owner's approval is asked for before the merge.
-ai_line="$($py devtools/book.py ai-files --list)" || fail "book ai-files --list ($ai_line)"
+ai_line="$($py devtools/book.py ai-files --list --base "$base")" || fail "book ai-files --list ($ai_line)"
 echo "$ai_line" >> "$summary"
 
 # The Book's own self-tests: devtools/checks/run-self-tests.py over each [commands] self_tests folder,

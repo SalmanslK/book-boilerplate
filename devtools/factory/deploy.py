@@ -534,8 +534,9 @@ def command_check(root: Path, config_raw: dict, args) -> tuple[str, bool]:
         if settings.code == 0:
             # DEV's file holds concrete values, so "nothing to check" with exit 0 is a pass there.
             findings.append(("OK", f"required settings for {t.settings_environment}: supplied"))
-        elif settings.code == 1:
-            # Only the settings script's own answer lists missing settings (Book D177).
+        elif settings.code == 1 and re.search(r"^\s*(MISSING|PLACEHOLDER)\s", settings.out, re.MULTILINE):
+            # Only the settings script's own answer lists missing settings (Book D177): exit 1 is also a failed
+            # `cd` or `git checkout` before it, or a Compose file it could not read.
             findings.append(("BLOCK", "the target does not supply these settings. Each goes in the overlay's api "
                                       "`environment:` — a pull request, never an edit on the box; a .env line alone "
                                       f"reaches no container:\n{settings.out}"))

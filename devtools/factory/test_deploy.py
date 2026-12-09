@@ -391,6 +391,10 @@ class FlowTests(Base):
         # Only the script's own exit 1 lists missing settings; a timeout or a box out of reach checked nothing (Book D177).
         cases = [
             (1, "  MISSING      Email__FrontendBaseUrl", "does not supply these settings", ()),
+            (1, "  PLACEHOLDER  Jwt__Key — passed, but still a REPLACE value", "does not supply these settings", ()),
+            (1, "error: pathspec 'dev' did not match any file(s) known to git", "did not run (exit 1)",
+             ("does not supply",)),
+            (1, "QA: docker compose config failed - nothing was checked.", "did not run (exit 1)", ("does not supply",)),
             (124, "ssh did not finish within 120 s", "timed out — nothing was checked",
              ("does not supply", "ssh_seconds (now 120)")),
             (255, "ssh: connect to host box port 22: Connection timed out", "did not reach the box",

@@ -1748,7 +1748,9 @@ def command_ai_files(root: Path, config: Config, args: argparse.Namespace) -> tu
         return ai_files_staged(root, config)
     if getattr(args, "list", False):
         try:
-            return ai_files_line(root, config, config.raw["base_ref"].removeprefix("origin/")), True
+            # A promotion PR names its destination (ci-local.sh --base): dev is ahead of the branch it promotes (Book D176).
+            base = getattr(args, "base", "") or config.raw["base_ref"]
+            return ai_files_line(root, config, base.removeprefix("origin/")), True
         except FactoryError as error:
             return f"Could not list the files that steer the AI: {error}", False
     destination = os.environ.get("BITBUCKET_PR_DESTINATION_BRANCH") or config.raw["base_ref"].removeprefix("origin/")
@@ -2316,6 +2318,8 @@ def parser(prog: str = "book") -> argparse.ArgumentParser:
                           help="pre-commit: name the staged files that steer the AI and which are the guard's own; never refuses")
     ai_files.add_argument("--list", action="store_true",
                           help="ci-local.sh: the Local CI section's 'AI files:' line for this branch against base_ref")
+    ai_files.add_argument("--base", default="",
+                          help="with --list: the PR's destination (origin/<branch>) in place of base_ref, for a promotion")
     jira_parser = sub.add_parser("jira", help="read one Jira issue — a Task or a Bug; read only, the token stays in this process")
     jira_parser.add_argument("key", help="the issue key, e.g. PROJ-376")
     threads = sub.add_parser("fsd-threads", help="the live FSD against the last check; --save keeps its comment threads")

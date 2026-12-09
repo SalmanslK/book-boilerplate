@@ -1023,6 +1023,11 @@ class RepositoryTests(unittest.TestCase):
         code, out = self.factory("ai-files", "--list")
         self.assertEqual(code, 0, out)
         self.assertIn("AI files: 1 changed (CLAUDE.md)", out)
+        # A promotion names its destination, which already holds the change (Book D176).
+        git(self.root, "update-ref", "refs/remotes/origin/uat", "HEAD")
+        code, out = self.factory("ai-files", "--list", "--base", "origin/uat")
+        self.assertEqual(code, 0, out)
+        self.assertIn("AI files: none changed", out)
         git(self.root, "update-ref", "-d", "refs/remotes/origin/dev")
         code, out = self.factory("ai-files", "--list")
         self.assertEqual(code, 1, "no merge base: the list is unknown, never 'none'")
