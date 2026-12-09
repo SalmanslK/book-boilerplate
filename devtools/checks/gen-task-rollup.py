@@ -11,6 +11,7 @@ the only place a task's status is written; the roll-up is generated, so the two 
 
     python devtools/checks/gen-task-rollup.py           # rewrite the roll-up and the derived statuses
     python devtools/checks/gen-task-rollup.py --check   # fail if it is stale, a status disagrees, or a table is invalid
+    python devtools/checks/gen-task-rollup.py --check --base origin/uat   # a promotion PR: compare with its destination
 
 A feature's status follows from its back-end tasks too (the rule /book:progress applies): its plan's status
 line says `Built` when every `BE` task is `Built`, `Moved` or `Dropped`, `In progress` when any is `Built` or `In
@@ -39,7 +40,9 @@ naming its Owner, and a Tasks section, which a feature plan (one that opens with
 FSD says") keeps as §9.
 
 A task row keeps its number and is never deleted: `--check` compares each plan with its version on
-origin/dev and fails a task number that was there and is gone, or a table with fewer rows. A row
+the branch the pull request merges into — `--base <ref>`, or `base_ref` (origin/dev) when none is given; a
+promotion PR (qa into uat) names its destination, since dev holds rows the promoted branch has not reached
+yet (Book D176) — and fails a task number that was there and is gone, or a table with fewer rows. A row
 may change its status or its text; a plan origin/dev does not have is new and is not compared.
 Without origin/dev (no remote, not fetched, not a git repository) it says the comparison could not
 run, and skips it. This rule is enforced whatever derived_status_enforced says.
@@ -562,12 +565,20 @@ def lost_tasks(plans: Path = PLANS, base: str = BASE) -> tuple[list[str], str | 
 def main(argv: list[str] | None = None, plans: Path = PLANS, project: Path = PROJECT,
          enforced: bool | None = None) -> int:
     """`enforced` None reads `[book] derived_status_enforced` from this repository's factory.toml."""
-    check = "--check" in (sys.argv[1:] if argv is None else argv)
+    args = sys.argv[1:] if argv is None else argv
+    check = "--check" in args
+    base = BASE
+    if "--base" in args:
+        at = args.index("--base")
+        if at + 1 >= len(args) or args[at + 1].startswith("-"):
+            print("gen-task-rollup: --base needs a ref, such as origin/uat", file=sys.stderr)
+            return 2
+        base = args[at + 1]
     if enforced is None:
         enforced = configured_enforced(ROOT)
     tables, problems = render(plans)
     if check:
-        lost, notice = lost_tasks(plans)
+        lost, notice = lost_tasks(plans, base)
         problems += lost
         if notice:
             print(f"gen-task-rollup: {notice}", file=sys.stderr)

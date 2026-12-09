@@ -5,11 +5,13 @@
 #
 #     sh devtools/checks/ci-local.sh           # as much as the change needs
 #     sh devtools/checks/ci-local.sh --full    # everything, whatever changed
+#     sh devtools/checks/ci-local.sh --base origin/uat   # a promotion PR (qa into uat): compare with its destination
 #
 # Stack-free: the build and test commands are `[commands]` in factory.toml (build, test, integration),
 # and an empty command is reported N/A, never OK. A pack's own checks run where the pack installed
 # them (each guarded by `[ -f ]`). How much runs follows what the branch changed against the base
-# (`base_ref`): `book impact --ci` names the tier - checks, build, modules or full.
+# (`base_ref`, or the `--base` a promotion PR names, since dev is ahead of the branch it promotes - Book D176):
+# `book impact --ci` names the tier - checks, build, modules or full.
 #
 # Stops at the first failure. On a pass over a clean tree it records PASS for the commit, with its tier,
 # inside .git, where `book pr open` looks for it, and prints a "Local CI" section to paste into the
@@ -17,11 +19,15 @@
 set -eu
 
 full=""
-for argument in "$@"; do
-    case "$argument" in
+given_base=""
+usage="Usage: sh devtools/checks/ci-local.sh [--full] [--base origin/<the PR's destination branch>]"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
         --full) full=yes ;;
-        *) echo "Usage: sh devtools/checks/ci-local.sh [--full]"; exit 2 ;;
+        --base) [ "$#" -ge 2 ] || { echo "$usage"; exit 2; }; given_base="$2"; shift ;;
+        *) echo "$usage"; exit 2 ;;
     esac
+    shift
 done
 
 root="$(git rev-parse --show-toplevel)"
@@ -65,11 +71,15 @@ setting() { # setting <table.key>: one value from factory.toml, empty when absen
     echo "setting $1: book config failed (exit $code)" >&2
     return 1
 }
-base="$(setting base_ref)" || fail "book config base_ref - the settings could not be read"
-[ -n "$base" ] || base="origin/main"
+if [ -n "$given_base" ]; then
+    base="$given_base"
+else
+    base="$(setting base_ref)" || fail "book config base_ref - the settings could not be read"
+    [ -n "$base" ] || base="origin/main"
+fi
 case "$base" in
     origin/?*) ;;
-    *) fail "base_ref '$base' does not name a branch on origin (origin/<branch>): the fetch and every compare need one" ;;
+    *) fail "the base '$base' does not name a branch on origin (origin/<branch>): the fetch and every compare need one" ;;
 esac
 branch="${base#origin/}"
 
@@ -93,7 +103,7 @@ set -f
 set -- $previous
 set +f
 previous_state="${1:-}"; previous_commit="${2:-}"; previous_tier="${4:-full}"
-if [ -z "$full" ] && [ "$previous_state" = PASS ] && [ -n "$previous_commit" ] && [ "$previous_commit" != "$commit" ] \
+if [ -z "$full" ] && [ -z "$given_base" ] && [ "$previous_state" = PASS ] && [ -n "$previous_commit" ] && [ "$previous_commit" != "$commit" ] \
    && [ -s "$counts" ] && git merge-base --is-ancestor "$previous_commit" "$commit" 2>/dev/null; then
     delta="$(git -c core.quotePath=false diff --name-only "$previous_commit" "$commit")" || fail "git diff $previous_commit"
     # Each changed path one argument, spaces and all.
@@ -108,7 +118,16 @@ EOF
     fi
 fi
 if [ -z "$carried" ]; then
-    tiering="$($py devtools/book.py impact --ci)" || fail "book impact --ci"
+    set --
+    if [ -n "$given_base" ]; then
+        # `book impact` reads base_ref; a named base hands it what differs from that base instead.
+        promoted="$(git -c core.quotePath=false diff --name-only "$base...$commit")" || fail "git diff $base...HEAD"
+        while IFS= read -r path; do if [ -n "$path" ]; then set -- "$@" "$path"; fi; done <<EOF
+$promoted
+EOF
+        [ "$#" -gt 0 ] || fail "nothing differs from $base - a pull request into it would be empty"
+    fi
+    tiering="$($py devtools/book.py impact --ci "$@")" || fail "book impact --ci"
     tier="$(printf '%s\n' "$tiering" | sed -n 's/^tier=//p')"
     filter="$(printf '%s\n' "$tiering" | sed -n 's/^filter=//p')"
     reason="$(printf '%s\n' "$tiering" | sed -n 's/^reason=//p')"
@@ -144,7 +163,7 @@ $py devtools/checks/check-private-data.py --tracked || fail "check-private-data.
 $py devtools/checks/check-protected-paths.py --base "$base" || fail "check-protected-paths.py"
 $py devtools/checks/check-commit-msg.py --commits "$base..HEAD" || fail "check-commit-msg.py --commits"
 $py devtools/checks/check-private-data.py --commits "$base..HEAD" --accepted-from "$base" || fail "check-private-data.py --commits"
-$py devtools/checks/gen-task-rollup.py --check || fail "gen-task-rollup.py --check"
+$py devtools/checks/gen-task-rollup.py --check --base "$base" || fail "gen-task-rollup.py --check"
 $py devtools/checks/check-rules.py --check || fail "check-rules.py --check"
 # Every tracked file against [[code_rules]]: the allow-lists counted both ways, the required patterns present.
 $py devtools/checks/check-code-rules.py || fail "check-code-rules.py"
