@@ -364,12 +364,12 @@ class VerdictTests(unittest.TestCase):
 
 
 class FlowTests(Base):
-    def ok_box(self, **probe):
+    def ok_box(self, settings: deploy.Done | None = None, **probe):
         # The ssh rules come first: the probe itself runs `git rev-parse HEAD` on the server.
         return self.fake(
             (("ssh", "echo ok"), deploy.Done(0, "ok")),
             (("ssh", "== env"), deploy.Done(0, probe_output(**probe))),
-            (("ssh", "check-required-settings"), deploy.Done(0, "nothing to check")),
+            (("ssh", "check-required-settings"), settings or deploy.Done(0, "nothing to check")),
             (("git", "status"), deploy.Done(0, "")),
             (("git", "rev-parse", "--abbrev-ref"), deploy.Done(0, "dev")),
             (("git", "rev-parse", "HEAD"), deploy.Done(0, SHA_NEW)),
@@ -386,6 +386,29 @@ class FlowTests(Base):
         self.assertTrue(fake.ran("ssh", "-o", "BatchMode=yes"))
         self.assertIn("Pre-deploy:   run", text)
         self.assertIn("Post-deploy:  run", text)
+
+    def test_the_settings_check_names_what_stopped_it(self):
+        # Only the script's own exit 1 lists missing settings; a timeout or a box out of reach checked nothing (Book D177).
+        cases = [
+            (1, "  MISSING      Email__FrontendBaseUrl", "does not supply these settings", ()),
+            (124, "ssh did not finish within 120 s", "timed out — nothing was checked",
+             ("does not supply", "ssh_seconds (now 120)")),
+            (255, "ssh: connect to host box port 22: Connection timed out", "did not reach the box",
+             ("does not supply",)),
+            (128, "fatal: could not read from remote repository", "did not run (exit 128)", ("does not supply",)),
+        ]
+        for code, out, words, more in cases:
+            with self.subTest(code=code):
+                self.ok_box(settings=deploy.Done(code, out))
+                text, ok = deploy.command_check(self.root, CONFIG, args(env="qa"))
+                self.assertFalse(ok, text)
+                self.assertIn(words, text)
+                self.assertIn(out, text)
+                for extra in more:
+                    if extra == "does not supply":
+                        self.assertNotIn(extra, text)
+                    else:
+                        self.assertIn(extra, text)
 
     def test_the_target_block_shows_a_skipped_choice(self):
         self.ok_box()

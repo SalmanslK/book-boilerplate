@@ -534,12 +534,21 @@ def command_check(root: Path, config_raw: dict, args) -> tuple[str, bool]:
         if settings.code == 0:
             # DEV's file holds concrete values, so "nothing to check" with exit 0 is a pass there.
             findings.append(("OK", f"required settings for {t.settings_environment}: supplied"))
-        elif settings.code == 2:
-            findings.append(("BLOCK", f"the settings check did not run (exit 2) — nothing was checked:\n{settings.out}"))
-        else:
+        elif settings.code == 1:
+            # Only the settings script's own answer lists missing settings (Book D177).
             findings.append(("BLOCK", "the target does not supply these settings. Each goes in the overlay's api "
                                       "`environment:` — a pull request, never an edit on the box; a .env line alone "
                                       f"reaches no container:\n{settings.out}"))
+        elif settings.code == 124:
+            findings.append(("BLOCK", "the settings check timed out — nothing was checked. A slow box can need "
+                                      "longer: raise factory.toml [deploy] ssh_seconds (now "
+                                      f"{seconds(t, 'ssh_seconds', SSH_SECONDS)}). Its output:\n{settings.out}"))
+        elif settings.code == 255:
+            findings.append(("BLOCK", "the settings check did not reach the box (ssh exit 255) — nothing was "
+                                      f"checked:\n{settings.out}"))
+        else:
+            findings.append(("BLOCK", f"the settings check did not run (exit {settings.code}) — nothing was "
+                                      f"checked:\n{settings.out}"))
 
     ok = not any(level in ("BLOCK", "FIX") for level, _ in findings)
     save_state(root, {"env": t.env, "branch": t.branch, "started": now(), "pre_tests": args.pre_tests,
