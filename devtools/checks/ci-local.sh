@@ -102,8 +102,9 @@ previous="$(cat "$marker" 2>/dev/null || true)"
 set -f
 set -- $previous
 set +f
-previous_state="${1:-}"; previous_commit="${2:-}"; previous_tier="${4:-full}"
-if [ -z "$full" ] && [ -z "$given_base" ] && [ "$previous_state" = PASS ] && [ -n "$previous_commit" ] && [ "$previous_commit" != "$commit" ] \
+previous_state="${1:-}"; previous_commit="${2:-}"; previous_tier="${4:-full}"; previous_base="${5:-}"
+# A tier is carried only from a run against the same base: a promotion's tier is not the base branch's (Book D176).
+if [ -z "$full" ] && [ "$previous_base" = "$base" ] && [ "$previous_state" = PASS ] && [ -n "$previous_commit" ] && [ "$previous_commit" != "$commit" ] \
    && [ -s "$counts" ] && git merge-base --is-ancestor "$previous_commit" "$commit" 2>/dev/null; then
     delta="$(git -c core.quotePath=false diff --name-only "$previous_commit" "$commit")" || fail "git diff $previous_commit"
     # Each changed path one argument, spaces and all.
@@ -121,9 +122,12 @@ if [ -z "$carried" ]; then
     set --
     if [ -n "$given_base" ]; then
         # `book impact` reads base_ref; a named base hands it what differs from that base instead.
-        # From the merge base to the working tree: committed and uncommitted, as `book impact` reads a branch.
+        # From the merge base to the working tree, and untracked files: committed, uncommitted and new, as
+        # `book impact` reads a branch.
         fork="$(git merge-base "$base" HEAD)" || fail "no merge base between HEAD and $base"
         promoted="$(git -c core.quotePath=false diff --name-only "$fork")" || fail "git diff $fork"
+        promoted="$promoted
+$(git -c core.quotePath=false ls-files --others --exclude-standard)" || fail "git ls-files --others"
         while IFS= read -r path; do if [ -n "$path" ]; then set -- "$@" "$path"; fi; done <<EOF
 $promoted
 EOF
@@ -257,12 +261,12 @@ if [ -n "$dirty_at_start" ] || [ -n "$(git status --porcelain)" ]; then
     echo "Checks passed over uncommitted changes - NOTHING RECORDED. Commit, then run again for the PR."
     exit 3
 fi
-echo "PASS $commit $when $tier" > "$marker"
+echo "PASS $commit $when $tier $base" > "$marker"
 cp "$summary" "$counts"
 echo "LOCAL CI PASSED for $short in ${minutes} min, tier $tier. Paste this into the pull request:"
 echo ""
 echo "## Local CI"
 echo ""
-echo "PASS on \`$short\` ($when, ${minutes} min, tier $tier - $reason, \`sh devtools/checks/ci-local.sh\`)"
+echo "PASS on \`$short\` ($when, ${minutes} min, tier $tier - $reason, \`sh devtools/checks/ci-local.sh${given_base:+ --base $given_base}\`)"
 echo ""
 sed 's/^/- /' "$summary"

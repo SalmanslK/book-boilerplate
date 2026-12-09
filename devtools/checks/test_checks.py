@@ -2753,7 +2753,9 @@ class LocalCiCarryTests(unittest.TestCase):
         self.assertIn('fork="$(git merge-base "$base" HEAD)"', script)
         self.assertRegex(script, r'diff --name-only "\$fork"\)"')
         self.assertIn('impact --ci "$@"', script)
-        self.assertRegex(script, r'if \[ -z "\$full" \] && \[ -z "\$given_base" \] && \[ "\$previous_state" = PASS \]')
+        self.assertRegex(script, r'if \[ -z "\$full" \] && \[ "\$previous_base" = "\$base" \] && \[ "\$previous_state" = PASS \]')
+        self.assertIn('echo "PASS $commit $when $tier $base" > "$marker"', script)
+        self.assertIn('ls-files --others --exclude-standard', script)
         sh = find_sh()
         self.assertIsNotNone(sh, "no POSIX sh: on Windows, Git for Windows provides it")
         for arguments in (["--base"], ["--bogus"]):

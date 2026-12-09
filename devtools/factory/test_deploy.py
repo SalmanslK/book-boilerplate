@@ -482,7 +482,7 @@ class FlowTests(Base):
         for code, words in [(1, "a pull request"), (2, "nothing was checked")]:
             with self.subTest(code=code):
                 self.ok_box()
-                deploy.RUN.rules.insert(0, (("ssh", "check-required-settings"), deploy.Done(code, "Email__X")))
+                deploy.RUN.rules.insert(0, (("ssh", "check-required-settings"), deploy.Done(code, "  MISSING      Email__X — no Compose file passes it")))
                 text, ok = deploy.command_check(self.root, CONFIG, args())
                 self.assertFalse(ok)
                 self.assertIn(words, text)
