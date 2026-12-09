@@ -4,6 +4,18 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.23** (book plugin v1.0.24): a promotion pull request (qa into uat) runs `sh devtools/checks/ci-local.sh
+--base origin/<destination>`, which compares its task rows, tier, branch checks and AI files line with the
+branch it merges into, not `base_ref`; `gen-task-rollup.py --check` and `book ai-files --list` take the same
+`--base` (D176). `book deploy check` says a settings check that timed out, did not reach the box or failed before
+comparing checked nothing, naming `[deploy] ssh_seconds` for a timeout, and lists missing settings only when the
+settings script lists them (D177). A 1.7 project upgrades with `book upgrade --apply`,
+then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.24` by hand.
+- One that declines `devtools/checks/ci-local.sh` carries D176 into its own copy: the `--base` argument, the base
+  it sets in place of `base_ref`, the changed paths it hands `book impact --ci`, no carried tier with `--base`,
+  and `--base "$base"` on the `gen-task-rollup.py --check` and `book.py ai-files --list` lines.
+
 **1.7.22** (book plugin v1.0.23): `close_defect.py` finds a defect in any table under `## Open`, so a ledger
 grouped by holder closes rows under every heading (D173). A change only to a smoke test (`[tier] out_of_process`,
 from the deploy pack: `**/Smoke/**`) runs the build tier, not the full one (D174). The guard's refusal of a change
