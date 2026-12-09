@@ -67,11 +67,12 @@ The open questions by state and the open defects by type and source, counted fro
 
 | Defect type | Open |
 |---|---|
+| bug | 2 |
 | tooling-ci | 1 |
 
 | Defect source | Open |
 |---|---|
-| developer | 1 |
+| developer | 3 |
 <!-- ledgers:end -->
 
 ### Phases
