@@ -556,7 +556,7 @@ def recursive_search_roots(name: str, args: list[str]) -> list[str]:
     recursive = name in ("rg", "ag", "ack") or (
         name in ("grep", "egrep", "fgrep") and any(
             arg in ("--recursive", "--dereference-recursive", "--directories=recurse") or
-            re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*", arg) or (arg == "-d" and lowered[index + 1:index + 2] == ["recurse"])
+            grep_cluster_recurses(arg) or (arg == "-d" and lowered[index + 1:index + 2] == ["recurse"])
             for index, arg in enumerate(args))) or (name == "findstr" and "/s" in lowered)
     if not recursive:
         return []
@@ -569,18 +569,38 @@ def recursive_search_roots(name: str, args: list[str]) -> list[str]:
 GREP_FAMILY = ("grep", "egrep", "fgrep")
 # The short options that take a value, per searcher: a cluster ends at one (`-ecall` is the pattern "call", `-nm5`
 # five matches), and its value is the next word when nothing follows the letter. grep's -r, -E and -T are flags.
-SHORT_WITH_VALUE = {"rg": "efmABCgtTjMEr", "ag": "mABCG", "ack": "mABC", **{name: "efmABCdD" for name in GREP_FAMILY}}
+SHORT_WITH_VALUE = {"rg": "efmABCgtTjMErd", "ag": "mABCGgp", "ack": "mABC", **{name: "efmABCdD" for name in GREP_FAMILY}}
+
+
+def grep_cluster_recurses(arg: str) -> bool:
+    """Whether a grep short-option cluster asks for recursion: an r or R before any letter that takes a value
+    (`-rn`, `-rA3`, `-nR`; not `-er`, the pattern "r")."""
+    if not re.fullmatch(r"-[A-Za-z][A-Za-z0-9]*", arg):
+        return False
+    for letter in arg[1:]:
+        if letter in "rR":
+            return True
+        if letter in SHORT_WITH_VALUE["grep"]:
+            return False
+    return False
 
 
 def search_words(name: str, args: list[str], more_with_value: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
     """A grep-like search's words that are no option's value, and those of them that are folders (the
     pattern is the first word, unless `-e`/`-f` gave it). `more_with_value` adds long options whose value is a
     separate word."""
-    words, skip, given_pattern = [], False, False
+    words, skip, given_pattern, ended = [], False, False, False
     value_letters = SHORT_WITH_VALUE.get(name, "")
     for arg in args:
         if skip:
             skip = False
+        elif ended or arg == "-":
+            words.append(arg)
+        elif arg == "--":
+            ended = True
+        elif value_letters and re.fullmatch(r"-[A-Za-z]", arg):
+            skip = arg[1] in value_letters and not (name in GREP_FAMILY and arg[1] in "rET")
+            given_pattern = given_pattern or (skip and arg[1] in "ef")
         elif (arg in SEARCH_OPTIONS_WITH_VALUE or arg in more_with_value) and \
                 not (name in GREP_FAMILY and arg in ("-r", "-E", "-T")):
             skip = True
@@ -752,16 +772,27 @@ def archive_tool_findings(tool: str, tool_input: dict, cwd: str, repo: "Repo") -
     return archive_finding(archive) if archive_reached(inside, keeps, leaves) else []
 
 
-def search_option_values(args: list[str], shorts: tuple[str, ...], longs: tuple[str, ...]) -> list[str]:
-    """The values of the options named (`-g x`, `-gx`, `--glob x`, `--glob=x`)."""
+def search_option_values(args: list[str], shorts: tuple[str, ...], longs: tuple[str, ...],
+                         value_letters: str = "") -> list[str]:
+    """The values of the options named (`-g x`, `-gx`, `--glob x`, `--glob=x`, and in a cluster `-ng x`, `-ngx`,
+    which ends at the first letter that takes a value), up to `--`."""
+    letters = {short[1] for short in shorts}
     values = []
     for index, arg in enumerate(args):
+        if arg == "--":
+            break
         if arg in shorts or arg in longs:
             values.extend(args[index + 1:index + 2])
         elif any(arg.startswith(long + "=") for long in longs):
             values.append(arg.split("=", 1)[1])
-        elif any(arg.startswith(short) and len(arg) > len(short) and not arg.startswith("--") for short in shorts):
-            values.append(arg[2:])
+        elif arg.startswith("-") and not arg.startswith("--") and len(arg) > 2:
+            for position, letter in enumerate(arg[1:], 1):
+                if letter in letters:
+                    rest = arg[position + 1:]
+                    values.extend([rest] if rest else args[index + 1:index + 2])
+                    break
+                if letter in value_letters or not letter.isalpha():
+                    break
     return values
 
 
@@ -785,12 +816,13 @@ def archive_shell_findings(name: str, args: list[str], cwd: str, repo: "Repo") -
                 if letter in value_letters:
                     break
     if name == "rg":
-        kinds = [kind.lower() for kind in search_option_values(args, ("-t",), ("--type",))]
+        letters = SHORT_WITH_VALUE["rg"]
+        kinds = [kind.lower() for kind in search_option_values(args, ("-t",), ("--type",), letters)]
         if kinds and not set(kinds) & {"md", "markdown"}:
             return []
-        if {kind.lower() for kind in search_option_values(args, ("-T",), ("--type-not",))} & {"md", "markdown"}:
+        if {kind.lower() for kind in search_option_values(args, ("-T",), ("--type-not",), letters)} & {"md", "markdown"}:
             return []
-        globs = search_option_values(args, ("-g",), ("--glob", "--iglob"))
+        globs = search_option_values(args, ("-g",), ("--glob", "--iglob"), letters)
         keeps, leaves, folders = [g for g in globs if not g.startswith("!")], [g[1:] for g in globs if g.startswith("!")], []
     elif name in GREP_FAMILY:
         keeps = search_option_values(args, (), ("--include",))

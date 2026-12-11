@@ -3290,9 +3290,16 @@ class ArchiveSearchTests(unittest.TestCase):
                         # found in the second review: --color and -G take no separate value outside rg and ag, and a
                         # glob from the folder above the repository is anchored there
                         "grep -r --color foo docs src", "grep -r --colour foo docs src", "ag --color foo docs src",
-                        "ack --color foo docs src", "grep -r -G foo docs src", "cd .. && rg foo -g '!docs/archive/**'"):
+                        "ack --color foo docs src", "grep -r -G foo docs src", "cd .. && rg foo -g '!docs/archive/**'",
+                        # found in the third review: rg's -d and ag's -p take a value, a cluster holding a number
+                        "rg -nd 3 foo", "ag -np .ignore foo", "grep -rA3 foo ."):
             with self.subTest(command):
                 self.assertIn(self.ARCHIVE, self.judge(shell_call(command)))
+
+    def test_a_grep_cluster_holding_a_number_still_recurses(self):
+        # Found in the D178 review, older than it: `-rA3` read as no recursion, so neither rule judged the search.
+        self.assertIn(("private-settings", guard.DENY), self.judge(shell_call("cd ~ && grep -rA3 key")))
+        self.assertEqual(guard.recursive_search_roots("grep", ["-er", "x"]), [], "-er is the pattern r, no recursion")
 
     def test_an_odd_glob_is_judged_not_a_crash(self):
         for command in ("rg foo -g '![]a]'", "rg foo -g '![!]'", "grep -r --exclude-dir='[]' foo ."):
@@ -3323,7 +3330,9 @@ class ArchiveSearchTests(unittest.TestCase):
                         "grep -rn --include=*.cs rule .", "cat docs/archive/defects-closed.md",
                         "ag --ignore-dir=archive rule docs", "rg -g 'docs/*.md' rule", "rg --color never docs src",
                         "rg --max-filesize 1M docs src", "grep -rln rule docs", "rg -lw rule",
-                        "rg -ecall src", "rg -nfpats src", "cd .. && rg foo -g '!*/docs/archive/**'"):
+                        "rg -ecall src", "rg -nfpats src", "cd .. && rg foo -g '!*/docs/archive/**'",
+                        "ag -r foo src", "ack -r foo src", "ag -t foo src", "rg -- -n src", "rg -ng '!archive' foo docs",
+                        "rg -ng!archive foo docs", "rg -nTmd foo", "rg -ntpy foo"):
             with self.subTest(command):
                 self.assertNotIn(self.ARCHIVE, self.judge(shell_call(command)))
         self.assertEqual(self.judge({"tool_name": "Read", "cwd": ROOT,
