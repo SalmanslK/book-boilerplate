@@ -37,7 +37,8 @@ commit message, or in [`archive/`](../../docs/archive/).
 - **Search the archive only for a history question** — why or when something changed, a closed id.
   Every other search keeps to the live docs and the code, so closed history neither fills the
   session nor sits beside the rules in force *[enforced: guard]*: it refuses a search that would
-  print `docs/archive/` without naming it, and says how to narrow it. A live document links to an
+  print `docs/archive/` without naming it (the Grep tool's content output, `grep -r`, `rg`, `ag`,
+  `ack`; not `git grep` or `findstr`), and says how to narrow it. A live document links to an
   archive entry; it never copies the entry's text back.
 - **State a fact once and link to it.** Two copies drift, and the stale one is
   believed. **Counts live only where the rows are** — never copy "8 open defects" into

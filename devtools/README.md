@@ -128,7 +128,8 @@ Without a Bitbucket remote the host commands report `N/A`, never `OK`.
 write and shell command, and refuses what `[guard]` in `factory.toml` says never to do: a change to a
 read-only or generated file, a push or commit to a protected branch, a deleted branch, a skipped hook,
 a secret or personal path in written content, reading a private settings file or a credential store, a
-search that would print `docs/archive/` into the session without naming it (`[guard] archive_search`). It
+search that would print `docs/archive/` into the session without naming it (the Grep tool's content
+output, `grep -r`, `rg`, `ag`, `ack`; `[guard] archive_search`). It
 asks before a write to the files that steer the AI. `guard-config.json` holds its mode (`enforce`).
 A refusal that is wrong is a guard bug: report it, never route around it. The session's hook runs it
 through `run_guard.py`, which keeps its compiled form between calls.

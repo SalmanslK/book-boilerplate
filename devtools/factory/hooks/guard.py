@@ -205,7 +205,7 @@ def archive_mode(value: object) -> str:
     """`[guard] archive_search`: refuse, warn or off; anything else is a settings error, never read as off."""
     mode = str(value).strip().lower()
     if mode not in ("refuse", "warn", "off"):
-        raise ValueError(f"[guard] archive_search is {value!r}, not refuse, warn or off")
+        raise ValueError("[guard] archive_search is not refuse, warn or off")
     return mode
 
 
@@ -566,14 +566,15 @@ def recursive_search_roots(name: str, args: list[str]) -> list[str]:
     return words + ([] if folders else ["."])
 
 
-def search_words(name: str, args: list[str]) -> tuple[list[str], list[str]]:
+def search_words(name: str, args: list[str], more_with_value: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
     """A grep-like search's words that are no option's value, and those of them that are folders (the
-    pattern is the first word, unless `-e`/`-f` gave it)."""
+    pattern is the first word, unless `-e`/`-f` gave it). `more_with_value` adds options whose value is a word."""
     words, skip, given_pattern = [], False, False
     for arg in args:
         if skip:
             skip = False
-        elif arg in SEARCH_OPTIONS_WITH_VALUE and not (name in ("grep", "egrep", "fgrep") and arg in ("-r", "-E", "-T")):
+        elif (arg in SEARCH_OPTIONS_WITH_VALUE or arg in more_with_value) and \
+                not (name in ("grep", "egrep", "fgrep") and arg in ("-r", "-E", "-T")):
             skip = True
             given_pattern = given_pattern or arg in ("-e", "-f", "--regexp", "--file")
         elif arg.startswith(("--regexp=", "--file=")):
@@ -588,7 +589,8 @@ def search_words(name: str, args: list[str]) -> tuple[list[str], list[str]]:
 # docs/archive/ is closed history, never a current rule (.claude/book/docs.md), and on a mature project as large
 # as the live docs. A search whose results would print its text into the session without naming it is refused,
 # with how to narrow it; one aimed at the archive, one that leaves it out, one that lists only file names, and a
-# read of one file pass. A first layer for the common forms (the Grep tool, grep -r, rg, ag, ack), not every one.
+# read of one file pass. A first layer for the common forms (the Grep tool's content output, grep -r, rg, ag,
+# ack), not every one: `git grep`, `findstr /s` and Select-String are not judged.
 
 ARCHIVE_SEARCH = ("This search would print {archive}/ — closed history, never a current rule — into the session "
                   "(.claude/book/docs.md, Book D178). Search the live docs or code you need instead (a narrower "
@@ -597,6 +599,18 @@ ARCHIVE_SEARCH = ("This search would print {archive}/ — closed history, never 
                   "history question, search {archive}/ itself.")
 LISTS_ONLY_LONG = frozenset({"--files-with-matches", "--files-without-match", "--count", "--count-matches", "--files",
                              "--quiet"})
+# The short options that print only names or counts, per tool (rg's -L follows links), and those that take a value,
+# which end a cluster (`-ecall` is the pattern "call").
+LISTS_ONLY_SHORT = {"rg": "lcq"}
+SHORT_WITH_VALUE = "efmABCgtTjMdDEGr"
+# Options of rg, ag and ack that take a value which is not a folder, beyond SEARCH_OPTIONS_WITH_VALUE: without them
+# the value reads as the pattern and the pattern as a folder (`rg --color never docs src` searches src).
+ARCHIVE_OPTIONS_WITH_VALUE = frozenset({
+    "--color", "--colour", "--colors", "--sort", "--sortr", "--max-filesize", "--type-add", "--type-clear",
+    "--ignore-file", "--pre", "--pre-glob", "--path-separator", "--context-separator", "--field-match-separator",
+    "--field-context-separator", "--dfa-size-limit", "--regex-size-limit", "--engine", "--maxdepth", "--depth",
+    "--ignore-dir", "--ignore-directory", "--ignore", "--file-search-regex", "--label", "--binary-files", "--devices",
+    "--hostname-bin", "--hyperlink-format", "--max-columns-preview", "-G"})
 ARCHIVE_SAMPLE = "x.md"  # what the archive holds: Markdown
 
 
@@ -610,7 +624,13 @@ def search_place(path: str, cwd: str, root: str) -> str | None:
         return None
     if rel == ".":
         return ""
-    return None if rel == ".." or rel.startswith("../") else rel.lower()
+    if rel == ".." or rel.startswith("../"):
+        try:
+            above = os.path.relpath(os.path.realpath(root), os.path.realpath(absolute)).replace("\\", "/")
+        except ValueError:
+            return None
+        return "" if not (above == ".." or above.startswith("../")) else None
+    return rel.lower()
 
 
 def expand_braces(glob: str) -> list[str]:
@@ -621,19 +641,54 @@ def expand_braces(glob: str) -> list[str]:
     return [glob[:match.start()] + part + glob[match.end():] for part in match.group(1).split(",")]
 
 
+def glob_pattern(glob: str) -> re.Pattern:
+    """A gitignore-style glob as a pattern: `**` spans folders, `*` and `?` stay within one, `[...]` a class."""
+    out, index = [], 0
+    while index < len(glob):
+        char = glob[index]
+        if glob.startswith("**/", index):
+            out.append("(?:.*/)?")
+            index += 3
+            continue
+        if glob.startswith("**", index):
+            out.append(".*")
+            index += 2
+            continue
+        if char == "*":
+            out.append("[^/]*")
+        elif char == "?":
+            out.append("[^/]")
+        elif char == "[":
+            end = glob.find("]", index + 1)
+            if end > index:
+                body = glob[index + 1:end]
+                out.append("[" + ("^" + body[1:] if body.startswith("!") else body) + "]")
+                index = end + 1
+                continue
+            out.append(re.escape(char))
+        else:
+            out.append(re.escape(char))
+        index += 1
+    return re.compile("".join(out))
+
+
 def glob_reaches(glob: str, inside: str) -> bool:
-    """Whether a search glob (rg and gitignore style) matches a file at `inside`, a path from the search's start:
-    a glob without a slash matches the name, one with a slash the path, `*` spanning folders."""
+    """Whether a search glob (rg and gitignore style) matches `inside`, a path from the search's start, or a folder
+    it lies in: a glob without a slash matches a name, one with a slash the path from the start."""
     path = inside.lower()
+    parts = path.split("/")
     for one in expand_braces(glob.replace("\\", "/").lower()):
-        one = one.lstrip("/")
         if one.startswith("./"):
             one = one[2:]
-        if "/" not in one.rstrip("/"):
-            if any(fnmatch.fnmatchcase(part, one.rstrip("/")) for part in path.split("/")):
+        one = one.rstrip("/")
+        if not one:
+            continue
+        if "/" not in one:
+            if any(glob_pattern(one).fullmatch(part) for part in parts):
                 return True
-        elif fnmatch.fnmatchcase(path, one) or fnmatch.fnmatchcase(path, one.rstrip("/") + "/*") or \
-                fnmatch.fnmatchcase(path, "*/" + one.lstrip("*/")):
+            continue
+        pattern = glob_pattern(one.lstrip("/"))
+        if any(pattern.fullmatch("/".join(parts[:end])) for end in range(1, len(parts) + 1)):
             return True
     return False
 
@@ -656,9 +711,9 @@ def archive_reached(place: str | None, archive: str, keeps: list[str], leaves: l
     if any(glob_reaches(glob, sample) or glob_reaches(glob, inside) or glob_reaches(glob, archive)
            for glob in leaves):
         return False
+    # grep's --exclude-dir matches a folder's name as it recurses, never a path (`docs/archive` leaves nothing out).
     folders = inside.split("/")
-    return not any(fnmatch.fnmatchcase(part, glob.lower().strip("/")) for glob in leaves_folder for part in folders) \
-        and not any(glob.lower().strip("/") in (inside, archive) for glob in leaves_folder)
+    return not any(glob_pattern(glob.lower().strip("/")).fullmatch(part) for glob in leaves_folder for part in folders)
 
 
 def archive_finding(archive: str) -> list[Finding]:
@@ -706,11 +761,18 @@ def archive_shell_findings(name: str, args: list[str], cwd: str, repo: "Repo") -
     archive = rules().archive
     if not archive or not repo.is_folder(archive):
         return []
+    lists_only = LISTS_ONLY_SHORT.get(name, "lLcq")
     for arg in args:
         if arg == "--":
             break
-        if arg in LISTS_ONLY_LONG or (re.fullmatch(r"-[A-Za-z]+", arg) and set(arg[1:]) & set("lLcq")):
+        if arg in LISTS_ONLY_LONG:
             return []
+        if re.fullmatch(r"-[A-Za-z]+", arg):
+            for letter in arg[1:]:
+                if letter in lists_only:
+                    return []
+                if letter in SHORT_WITH_VALUE and not (letter in "rET" and name != "rg"):
+                    break
     if name == "rg":
         kinds = [kind.lower() for kind in search_option_values(args, ("-t",), ("--type",))]
         if kinds and not set(kinds) & {"md", "markdown"}:
@@ -725,7 +787,7 @@ def archive_shell_findings(name: str, args: list[str], cwd: str, repo: "Repo") -
         folders = search_option_values(args, (), ("--exclude-dir",))
     else:
         keeps, leaves, folders = [], search_option_values(args, (), ("--ignore-dir", "--ignore-directory", "--ignore")), []
-    _, starts = search_words(name, args)
+    _, starts = search_words(name, args, ARCHIVE_OPTIONS_WITH_VALUE)
     for start in starts or ["."]:
         if archive_reached(search_place(start, cwd, repo.root), archive, keeps, leaves, folders):
             return archive_finding(archive)

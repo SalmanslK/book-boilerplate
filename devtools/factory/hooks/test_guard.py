@@ -3277,11 +3277,16 @@ class ArchiveSearchTests(unittest.TestCase):
                              ("docs/", self.grep(path="docs", output_mode="content")),
                              ("a Markdown glob", self.grep(path=".", glob="*.md", output_mode="content")),
                              ("the md type", self.grep(path="docs", type="md", output_mode="content")),
-                             ("from docs/ as the working folder", self.grep(cwd=at("docs"), output_mode="content"))):
+                             ("from docs/ as the working folder", self.grep(cwd=at("docs"), output_mode="content")),
+                             ("from the folder above the repository",
+                              self.grep(cwd=os.path.dirname(ROOT), path=ROOT + os.sep + "..", output_mode="content"))):
             with self.subTest(label):
                 self.assertEqual(found, {self.ARCHIVE})
         for command in ("rg rule", "rg -n rule docs", "grep -rn rule docs", "grep -R rule .", "rg rule -g '*.md'",
-                        "ag rule docs", "cd docs && rg rule", "rg -i 'archive' docs/"):
+                        "ag rule docs", "cd docs && rg rule", "rg -i 'archive' docs/",
+                        # found in review: a value option, rg's -L (follow), a value cluster, a path to --exclude-dir
+                        "rg --sort path TODO", "ag --ignore-dir node_modules TODO", "rg -L rule", "rg -ecall docs",
+                        "grep -r --exclude-dir=docs/archive rule ."):
             with self.subTest(command):
                 self.assertIn(self.ARCHIVE, self.judge(shell_call(command)))
 
@@ -3295,7 +3300,9 @@ class ArchiveSearchTests(unittest.TestCase):
                              ("a code glob", self.grep(glob="*.cs", output_mode="content")),
                              ("a code type", self.grep(type="py", output_mode="content")),
                              ("the archive left out", self.grep(glob="!docs/archive/**", output_mode="content")),
-                             ("left out from docs/", self.grep(path="docs", glob="!archive/**", output_mode="content"))):
+                             ("left out from docs/", self.grep(path="docs", glob="!archive/**", output_mode="content")),
+                             ("a glob for docs/ alone", self.grep(glob="docs/*.md", output_mode="content")),
+                             ("a glob for plans", self.grep(glob="docs/plans/**", output_mode="content"))):
             with self.subTest(label):
                 self.assertEqual(found, set())
         for command in ("rg -l rule", "rg --files-with-matches rule docs", "grep -rl rule docs", "rg -c rule",
@@ -3303,7 +3310,8 @@ class ArchiveSearchTests(unittest.TestCase):
                         "rg rule src", "rg -t cs rule", "rg -T md rule", "rg rule -g '!docs/archive/**'",
                         "rg rule docs --glob=!archive", "grep -rn --exclude-dir=archive rule docs",
                         "grep -rn --include=*.cs rule .", "cat docs/archive/defects-closed.md",
-                        "ag --ignore-dir=archive rule docs"):
+                        "ag --ignore-dir=archive rule docs", "rg -g 'docs/*.md' rule", "rg --color never docs src",
+                        "rg --max-filesize 1M docs src", "grep -rln rule docs", "rg -lw rule"):
             with self.subTest(command):
                 self.assertNotIn(self.ARCHIVE, self.judge(shell_call(command)))
         self.assertEqual(self.judge({"tool_name": "Read", "cwd": ROOT,
