@@ -3297,7 +3297,7 @@ class ArchiveSearchTests(unittest.TestCase):
                 self.assertIn(self.ARCHIVE, self.judge(shell_call(command)))
 
     def test_a_grep_cluster_holding_a_number_still_recurses(self):
-        # Found in the D178 review, older than it: `-rA3` read as no recursion, so neither rule judged the search.
+        # Found in the Book D178 review, older than it: `-rA3` read as no recursion, so neither rule judged the search.
         self.assertIn(("private-settings", guard.DENY), self.judge(shell_call("cd ~ && grep -rA3 key")))
         self.assertEqual(guard.recursive_search_roots("grep", ["-er", "x"]), [], "-er is the pattern r, no recursion")
 
