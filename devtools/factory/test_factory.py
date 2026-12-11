@@ -1036,17 +1036,73 @@ class RepositoryTests(unittest.TestCase):
         code, out = self.planned_branch("feature/units", {"src/Units.cs": "class Units {}\n"},
                                         "Add units (docs/plans/business-units.md)")
         self.assertEqual(code, 0, out)
-        code, out = self.planned_branch("feature/plans/business-units-api", {"src/Api.cs": "class Api {}\n"})
+        code, out = self.planned_branch("feature/plans/business-units", {"src/Api.cs": "class Api {}\n"})
         self.assertEqual(code, 0, out)
+
+    def test_plan_check_never_reads_a_longer_name_as_the_plan(self):
+        """plans/business-units-api and business-units.v2 name another plan, not business-units (Book D180)."""
+        for name, message in (("feature/plans/business-units-api", "A change"),
+                              ("feature/units-v2", "Per plans/business-units.v2")):
+            code, out = self.planned_branch(name, {"src/Api.cs": "class Api {}\n"}, message)
+            self.assertEqual(code, 1, f"{name}: {out}")
 
     def test_plan_check_passes_a_jira_key_a_plan_lists_and_refuses_one_it_does_not(self):
         (self.root / "docs" / "plans" / "business-units.md").write_text(
-            "# Business units\n\n| Task | Jira |\n|---|---|\n| Units API | PRJ-12 |\n", encoding="utf-8")
-        self.on_dev("Plan lists PRJ-12")
-        code, out = self.planned_branch("feature/PRJ-12-units", {"src/Units.cs": "class Units {}\n"})
+            "# Business units\n\nUTF-8 and PRJ-7 in prose.\n\n| Task | Jira |\n|---|---|\n| Units API | PROJ-12 |\n"
+            "| Other | PRJ-7 |\n", encoding="utf-8")
+        self.on_dev("Plan lists PROJ-12")
+        code, out = self.planned_branch("feature/PROJ-12-units", {"src/Units.cs": "class Units {}\n"})
         self.assertEqual(code, 0, out)
-        code, out = self.planned_branch("feature/PRJ-123-other", {"src/Other.cs": "class Other {}\n"})
+        code, out = self.planned_branch("feature/proj-12-lower", {"src/Units.cs": "class Units {}\n"})
+        self.assertEqual(code, 0, out)
+        code, out = self.planned_branch("feature/units-api", {"src/Units.cs": "class Units {}\n"}, "PROJ-12 Units API")
+        self.assertEqual(code, 0, out)
+        for name, message in (("feature/PROJ-123-other", "A change"), ("feature/encoding", "Read as UTF-8"),
+                              ("feature/PRJ-7-other-project", "A change")):
+            code, out = self.planned_branch(name, {"src/Other.cs": "class Other {}\n"}, message)
+            self.assertEqual(code, 1, f"{name}: {out}")
+
+    def test_plan_check_never_counts_a_deleted_plan_or_the_template(self):
+        (self.root / "docs" / "plans" / "_template.md").write_text("# Template\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        self.on_dev("Template")
+        git(self.root, "checkout", "-q", "--no-track", "-b", "feature/drop", "dev")
+        git(self.root, "rm", "-q", "docs/plans/business-units.md")
+        (self.root / "src").mkdir()
+        (self.root / "src" / "X.cs").write_text("x\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "Drop the plan")
+        self.assertEqual(self.factory("plan-check", "--base", "origin/dev")[0], 1)
+        code, out = self.planned_branch("feature/template", {"src/Y.cs": "y\n", "docs/plans/_template.md": "# T2\n"})
         self.assertEqual(code, 1, out)
+
+    def test_plan_check_passes_a_promotion_and_reads_the_pipelines_branch(self):
+        """qa into uat carries features checked on their way into dev; a PR build names its branch in
+        BITBUCKET_BRANCH (Book D180)."""
+        self.planned_branch("qa", {"src/Fix.cs": "x\n"}, "Merged in fix/D12-x (pull request #3)")
+        git(self.root, "update-ref", "refs/remotes/origin/uat", "dev")
+        self.assertEqual(self.factory("plan-check", "--base", "origin/uat")[0], 0)
+        git(self.root, "checkout", "-q", "-b", "local-name")
+        with mock.patch.dict(os.environ, {"BITBUCKET_BRANCH": "fix/D12-x"}):
+            self.assertEqual(self.factory("plan-check", "--base", "origin/dev")[0], 0)
+        with mock.patch.dict(os.environ, {"BITBUCKET_BRANCH": "feature/x"}):
+            self.assertEqual(self.factory("plan-check", "--base", "origin/dev")[0], 1)
+
+    def test_plan_check_cannot_judge_a_detached_head_or_a_missing_base_or_a_bad_setting(self):
+        self.planned_branch("feature/x", {"src/X.cs": "x\n"})
+        git(self.root, "checkout", "-q", "--detach")
+        code, out = self.factory("plan-check", "--base", "origin/dev")
+        self.assertEqual(code, 1, out)
+        self.assertIn("detached HEAD", out)
+        git(self.root, "checkout", "-q", "feature/x")
+        code, out = self.factory("plan-check", "--base", "origin/nowhere")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Could not check the plan", out)
+        config = self.root / factory.CONFIG_RELATIVE
+        config.write_text(config.read_text(encoding="utf-8") + '\n[plans]\ncode_paths = "src/**"\n', encoding="utf-8")
+        code, out = self.factory("plan-check", "--base", "origin/dev")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a list of strings", out)
 
     def test_plan_check_exempts_fix_and_chore_branches_and_a_change_with_no_code(self):
         for name in ("fix/D12-null", "chore/tidy"):

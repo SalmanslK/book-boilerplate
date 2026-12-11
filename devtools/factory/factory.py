@@ -1669,7 +1669,13 @@ JIRA_KEY = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]+-\d+)(?![A-Za-z0-9])")
 def plan_settings(config: Config) -> dict:
     """`[plans]`: which changed paths are code, which of them never need a plan, which branches are exempt."""
     held = config.raw.get("plans") or {}
-    return {key: list(held.get(key, default)) for key, default in PLAN_DEFAULTS.items()}
+    settings = {}
+    for key, default in PLAN_DEFAULTS.items():
+        value = held.get(key, default)
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise FactoryError(f"[plans] {key} is not a list of strings (devtools/factory/factory.toml)")
+        settings[key] = list(value)
+    return settings
 
 
 def plan_problems(root: Path, config: Config, destination: str, branch: str = "", head_ref: str = "HEAD") -> list[str]:
@@ -1678,12 +1684,21 @@ def plan_problems(root: Path, config: Config, destination: str, branch: str = ""
     (Book D180): a branch that changes code (`[plans] code_paths`, less `exempt_paths`) against
     origin/<destination> is tied to a plan in one of three ways — it changes a plan in docs/plans/; its name or
     a commit message names a plan (`docs/plans/<name>.md`, `plans/<name>`); or a Jira key in its name or a
-    commit message is one a plan lists (its Tasks' Jira column). A branch `[plans] exempt_branches` names
-    (a defect fix, a chore) needs none. A branch with no code change passes.
+    commit message is one a plan's table lists (its Tasks' Jira column; only the `[jira] project` key's, when
+    set). A branch `[plans] exempt_branches` names (a defect fix, a chore) needs none, nor a promotion (from a
+    protected branch, or into one that is not the base branch): each feature was checked on its way into the
+    base. A branch with no code change passes.
     """
     settings = plan_settings(config)
     branch = branch or os.environ.get("BITBUCKET_BRANCH") or current_branch(root)
+    if branch in ("", "HEAD"):
+        raise FactoryError("no branch name (a detached HEAD), so whether the branch needs a plan is unknown. "
+                           "Check out the branch, or set BITBUCKET_BRANCH, and run again.")
     if any(glob_match(branch, pattern) for pattern in settings["exempt_branches"]):
+        return []
+    protected = config.raw.get("protected_branches") or []
+    if branch in protected or (destination in protected
+                               and destination != config.raw["base_ref"].removeprefix("origin/")):
         return []
     base = git_out(root, "merge-base", f"origin/{destination}", head_ref)
     if not base:
@@ -1694,18 +1709,22 @@ def plan_problems(root: Path, config: Config, destination: str, branch: str = ""
             and not any(glob_match(path, glob) for glob in settings["exempt_paths"])]
     if not code:
         return []
-    if any(path.startswith(PLANS_FOLDER + "/") and path.endswith(".md") and not path.endswith("/_template.md")
-           for path in changed):
+    written = git_strict(root, "diff", "--no-renames", "--diff-filter=AM", "--name-only", base, head_ref)
+    if any(re.fullmatch(rf"{re.escape(PLANS_FOLDER)}/[^/]+\.md", path) and not path.endswith("/_template.md")
+           for path in written.splitlines()):
         return []
     plans = [path for path in sorted((root / PLANS_FOLDER).glob("*.md")) if path.name != "_template.md"]
     said = branch + "\n" + git_out(root, "log", "--format=%B", f"{base}..{head_ref}")
-    if any(re.search(rf"(?<![\w-])(?:plans/{re.escape(plan.stem)}\b|{re.escape(plan.stem)}\.md\b)", said)
-           for plan in plans):
+    # A plan's own name, never the start of a longer one: plans/auth is not plans/auth-v2 or plans/book-v1.5.
+    if any(re.search(rf"(?<![\w-])(?:plans/{re.escape(plan.stem)}(?:\.md)?|{re.escape(plan.stem)}\.md)"
+                     r"(?![\w-]|\.\w)", said) for plan in plans):
         return []
-    keys = set(JIRA_KEY.findall(said))
-    if keys and any(any(re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?!\d)", plan.read_text(encoding="utf-8",
-                                                                                            errors="replace"))
-                        for key in keys) for plan in plans):
+    project = str((config.raw.get("jira") or {}).get("project") or "").upper()
+    keys = {key for key in JIRA_KEY.findall(branch.upper() + "\n" + said)
+            if not project or key.startswith(project + "-")}
+    tables = ["\n".join(line for line in plan.read_text(encoding="utf-8", errors="replace").splitlines()
+                        if line.lstrip().startswith("|")) for plan in plans] if keys else []
+    if any(re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?!\d)", table) for key in keys for table in tables):
         return []
     listing = ", ".join(code[:5]) + (f" and {len(code) - 5} more" if len(code) > 5 else "")
     return [f"{branch or 'this branch'} changes code ({len(code)} file(s): {listing}) and is tied to no plan. Every "

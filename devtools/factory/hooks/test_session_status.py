@@ -90,6 +90,17 @@ class SessionStatusTests(unittest.TestCase):
             self.assertEqual(session_status.main(), 0)
         self.assertEqual(printed.getvalue(), "")
 
+    def test_the_limit_is_read_from_the_settings_and_a_bad_one_falls_back(self):
+        repo = Path(__file__).resolve().parents[3]
+        self.assertEqual(session_status.setting(repo), session_status.DEFAULT_CHARS)
+        fake = mock.Mock()
+        with mock.patch.dict(sys.modules, {"book_config": fake}):
+            for held, wanted in ((0, 0), (1200, 1200), ("lots", session_status.DEFAULT_CHARS), (-5, 0)):
+                fake.load.return_value = {"book": {"session_status_chars": held}}
+                self.assertEqual(session_status.setting(self.root), wanted, held)
+            fake.load.side_effect = ValueError("not valid TOML")
+            self.assertEqual(session_status.setting(self.root), session_status.DEFAULT_CHARS)
+
     def test_the_session_settings_run_it(self):
         settings = json.loads((Path(__file__).resolve().parents[3] / ".claude" / "settings.json").read_text("utf-8"))
         commands = [hook["command"] for entry in settings["hooks"]["SessionStart"] for hook in entry["hooks"]]

@@ -97,7 +97,7 @@ request. `book pr open` refuses a commit without its PASS.
 | `impact` / `review-scope` | What a change reaches (modules, tests, docs, risk tier); which review checklist parts it needs |
 | `reviewed READY` | Records `/book:self-review`'s verdict for the commit, inside `.git` |
 | `pr open` / `pr-check` / `pr whoami` | The Git host (Bitbucket): open a pull request in the person's name, read back its description |
-| `plan-check [--base origin/<branch>]` | A branch that changes code (`[plans] code_paths`) is tied to a plan: it changes one, names it in a commit, or carries a Jira key a plan lists; `fix/`, `chore/` and the other `exempt_branches` need none (Book D180). The local CI runs it and `pr open` refuses a branch it fails |
+| `plan-check [--base origin/<branch>]` | A branch that changes code (`[plans] code_paths`) is tied to a plan: it changes one, names it in a commit, or carries a Jira key a plan lists; `fix/`, `chore/` and the other `exempt_branches` need none, nor a promotion (Book D180). The local CI runs it and `pr open` refuses a branch it fails |
 | `ai-files` | A pull request that changes the files that steer the AI was made or approved by an owner |
 | `protection --check` | The live branch restrictions against `[protection]` |
 | `jira <key>` | One issue, read only |
