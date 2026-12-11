@@ -28,6 +28,17 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "s=\"${CLAUDE_PROJECT_DIR:-.}/devtools/factory/hooks/session_status.py\"; [ -f \"$s\" ] || exit 0; for py in python python3 \"py -3\"; do out=$($py \"$s\" 2>/dev/null) && { printf '%s' \"$out\"; exit 0; }; done; exit 0",
+            "timeout": 20
+          }
+        ]
+      }
     ]
   }
 }

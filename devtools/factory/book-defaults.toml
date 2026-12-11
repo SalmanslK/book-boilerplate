@@ -28,6 +28,9 @@ our_role = "BE"
 recommendation_heading = "**Recommendation:**"
 # A live document over this many lines is named, as a warning (check-book.py).
 size_warning = 1500
+# The most characters of project.md's generated status (Task progress, Open tasks) the SessionStart hook adds to
+# every session (hooks/session_status.py, Book D179); 0 turns it off.
+session_status_chars = 6000
 # The day a Book took the defects' Type and Source columns (check-book.py): an open row found on or after it
 # with no Type or Source fails, an older one is warned of until `book defects classify` proposes them. The
 # default holds every dated row to them; `book upgrade` to 1.6 writes the upgrade's day into the project.

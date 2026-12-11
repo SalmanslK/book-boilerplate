@@ -140,6 +140,10 @@ the command line asks a person (`node -e`, `perl -e`), except `python -c`, which
 file or matches a known credential read: code that builds a name at run time (`'JIRA_'+'TOKEN'`) is not caught. Server-side branch protection and the pull
 request's review stay the real backstop: the guard is a first line, not the last.
 
+**The session's status.** `session_status.py` is a `SessionStart` hook: it adds `docs/project.md`'s generated
+Task progress and Open tasks, links stripped, to every session, cut at `[book] session_status_chars`
+characters (0 turns it off). It never blocks a session; what it cannot read it leaves out.
+
 ## `factory/book-template/` — the template and the packs
 
 | Part | What `book init` does with it |
