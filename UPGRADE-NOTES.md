@@ -4,6 +4,21 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.24** (book plugin v1.0.25): the guard refuses a search that would print the closed history
+(`docs/archive`) into the session without naming it; `[guard] archive_search` sets `refuse`, `warn` or `off`
+(D178). A `SessionStart` hook (`devtools/factory/hooks/session_status.py`) adds `docs/project.md`'s generated
+Task progress and Open tasks to every session, capped by `[book] session_status_chars` (0 turns it off) (D179).
+`book plan-check` refuses a branch whose code changes are tied to no plan; the local CI, the Bitbucket pipeline
+and `book pr open` run it, and a defect fix (`fix/…`), a chore (`chore/…`) or a promotion needs none (D180).
+A 1.7 project upgrades with `book upgrade --apply`, then by hand:
+- Set `[plans] code_paths` to where the project's code lives (the default is `src/**`), and check
+  `exempt_branches` holds the branch prefixes the project uses for fixes and chores. Before the first push, run
+  `python devtools/book.py plan-check` on the open feature branches.
+- One whose `.claude/settings.json` the upgrade keeps adds the `SessionStart` hook from the template's copy, and
+  moves `ref` to `v1.0.25`.
+- One that declines `devtools/checks/ci-local.sh` or `bitbucket-pipelines.yml` carries the
+  `book.py plan-check --base …` step into its own copy, after `gen-task-rollup.py --check`.
+
 **1.7.23** (book plugin v1.0.24): a promotion pull request (qa into uat) runs `sh devtools/checks/ci-local.sh
 --base origin/<destination>`, which compares its task rows, tier, branch checks and AI files line with the
 branch it merges into, not `base_ref`; `gen-task-rollup.py --check` and `book ai-files --list` take the same
