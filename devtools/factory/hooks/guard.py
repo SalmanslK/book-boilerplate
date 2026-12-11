@@ -61,6 +61,8 @@ FACTORY_CONFIG = os.path.join(os.path.dirname(HERE), "factory.toml")
 
 DENY = "deny"
 ASK = "ask"
+# Allowed, with a note to the session: a rule a project set to warn (`[guard] archive_search = "warn"`).
+NOTE = "note"
 
 FILE_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 SHELL_TOOLS = frozenset({"Bash", "PowerShell", "Monitor"})
@@ -98,6 +100,10 @@ class Rules:
     drive_reason: str = ""
     # Tools decided against here (H12): ((name globs), reason) — installing or running one is refused.
     banned_tools: tuple[tuple[tuple[str, ...], str], ...] = ()
+    # The closed history (Book D178): a search that would read it into the session without naming it is
+    # refused ("refuse"), noted ("warn"), or let through ("off").
+    archive: str = "docs/archive"
+    archive_search: str = "refuse"
 
 
 class RulesUnavailable(Exception):
@@ -182,6 +188,8 @@ def rules() -> Rules:
             drive_reason=guard.get("drive_reason", "A session never changes Google Drive."),
             banned_tools=tuple((tuple(str(name).lower() for name in entry["names"]), str(entry["reason"]))
                                for entry in guard.get("banned_tools", [])),
+            archive=str(guard.get("archive", "docs/archive")).replace("\\", "/").strip("/"),
+            archive_search=archive_mode(guard.get("archive_search", "refuse")),
         )
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError, re.error) as error:
         # A settings error names the file and what is wrong with it (never a value), so the person knows what
@@ -191,6 +199,14 @@ def rules() -> Rules:
                                "outside this session (`git checkout -- <file>`)") from error
     _RULES.append(loaded)
     return loaded
+
+
+def archive_mode(value: object) -> str:
+    """`[guard] archive_search`: refuse, warn or off; anything else is a settings error, never read as off."""
+    mode = str(value).strip().lower()
+    if mode not in ("refuse", "warn", "off"):
+        raise ValueError(f"[guard] archive_search is {value!r}, not refuse, warn or off")
+    return mode
 
 
 def matches(rel: str, patterns: Iterable[str]) -> bool:
@@ -546,6 +562,13 @@ def recursive_search_roots(name: str, args: list[str]) -> list[str]:
         return []
     if name == "findstr":
         return [arg for arg in args if not re.fullmatch(r"/[A-Za-z](:.*)?", arg)] or ["."]
+    words, folders = search_words(name, args)
+    return words + ([] if folders else ["."])
+
+
+def search_words(name: str, args: list[str]) -> tuple[list[str], list[str]]:
+    """A grep-like search's words that are no option's value, and those of them that are folders (the
+    pattern is the first word, unless `-e`/`-f` gave it)."""
     words, skip, given_pattern = [], False, False
     for arg in args:
         if skip:
@@ -557,8 +580,156 @@ def recursive_search_roots(name: str, args: list[str]) -> list[str]:
             given_pattern = True
         elif not arg.startswith("-"):
             words.append(arg)
-    folders = words if given_pattern else words[1:]
-    return words + ([] if folders else ["."])
+    return words, (words if given_pattern else words[1:])
+
+
+# ---------------------------------------------------------------- the closed history (Book D178)
+#
+# docs/archive/ is closed history, never a current rule (.claude/book/docs.md), and on a mature project as large
+# as the live docs. A search whose results would print its text into the session without naming it is refused,
+# with how to narrow it; one aimed at the archive, one that leaves it out, one that lists only file names, and a
+# read of one file pass. A first layer for the common forms (the Grep tool, grep -r, rg, ag, ack), not every one.
+
+ARCHIVE_SEARCH = ("This search would print {archive}/ — closed history, never a current rule — into the session "
+                  "(.claude/book/docs.md, Book D178). Search the live docs or code you need instead (a narrower "
+                  "path), leave the archive out (the Grep tool's glob `!{archive}/**`; rg -g '!{archive}/**'; "
+                  "grep --exclude-dir={name}), or list file names only (output_mode files_with_matches; -l). For a "
+                  "history question, search {archive}/ itself.")
+LISTS_ONLY_LONG = frozenset({"--files-with-matches", "--files-without-match", "--count", "--count-matches", "--files",
+                             "--quiet"})
+ARCHIVE_SAMPLE = "x.md"  # what the archive holds: Markdown
+
+
+def search_place(path: str, cwd: str, root: str) -> str | None:
+    """Where a search starts, relative to the repository root: "" for the root, None outside it."""
+    native = to_native(expand_home(path.strip().strip("'\"") or "."))
+    absolute = native if os.path.isabs(native) else os.path.join(cwd, native)
+    try:
+        rel = os.path.relpath(os.path.realpath(absolute), os.path.realpath(root)).replace("\\", "/")
+    except ValueError:
+        return None
+    if rel == ".":
+        return ""
+    return None if rel == ".." or rel.startswith("../") else rel.lower()
+
+
+def expand_braces(glob: str) -> list[str]:
+    """`*.{md,txt}` as `*.md` and `*.txt`: one level is enough for a filter."""
+    match = re.search(r"\{([^{}]*)\}", glob)
+    if not match:
+        return [glob]
+    return [glob[:match.start()] + part + glob[match.end():] for part in match.group(1).split(",")]
+
+
+def glob_reaches(glob: str, inside: str) -> bool:
+    """Whether a search glob (rg and gitignore style) matches a file at `inside`, a path from the search's start:
+    a glob without a slash matches the name, one with a slash the path, `*` spanning folders."""
+    path = inside.lower()
+    for one in expand_braces(glob.replace("\\", "/").lower()):
+        one = one.lstrip("/")
+        if one.startswith("./"):
+            one = one[2:]
+        if "/" not in one.rstrip("/"):
+            if any(fnmatch.fnmatchcase(part, one.rstrip("/")) for part in path.split("/")):
+                return True
+        elif fnmatch.fnmatchcase(path, one) or fnmatch.fnmatchcase(path, one.rstrip("/") + "/*") or \
+                fnmatch.fnmatchcase(path, "*/" + one.lstrip("*/")):
+            return True
+    return False
+
+
+def archive_reached(place: str | None, archive: str, keeps: list[str], leaves: list[str],
+                    leaves_folder: list[str] = ()) -> bool:
+    """Whether a search from `place` reads the archive's files: it starts above the archive (not in it, which
+    is the deliberate use), no glob it keeps to (`keeps`, a whitelist) matches them, and none it leaves out does."""
+    if place is None or not archive:
+        return False
+    archive = archive.lower()
+    if place == archive or place.startswith(archive + "/"):
+        return False
+    if place and not archive.startswith(place + "/"):
+        return False
+    inside = archive[len(place) + 1:] if place else archive
+    sample = f"{inside}/{ARCHIVE_SAMPLE}"
+    if keeps and not any(glob_reaches(glob, sample) for glob in keeps):
+        return False
+    if any(glob_reaches(glob, sample) or glob_reaches(glob, inside) or glob_reaches(glob, archive)
+           for glob in leaves):
+        return False
+    folders = inside.split("/")
+    return not any(fnmatch.fnmatchcase(part, glob.lower().strip("/")) for glob in leaves_folder for part in folders) \
+        and not any(glob.lower().strip("/") in (inside, archive) for glob in leaves_folder)
+
+
+def archive_finding(archive: str) -> list[Finding]:
+    mode = rules().archive_search
+    if mode == "off":
+        return []
+    reason = ARCHIVE_SEARCH.format(archive=archive, name=archive.rsplit("/", 1)[-1])
+    return [Finding("archive-search", DENY if mode == "refuse" else NOTE, reason, archive)]
+
+
+def archive_tool_findings(tool: str, tool_input: dict, cwd: str, repo: "Repo") -> list[Finding]:
+    """The Grep tool printing matching lines (`output_mode: content`) from a folder above the archive."""
+    if tool != "Grep" or str(tool_input.get("output_mode") or "files_with_matches") != "content":
+        return []
+    archive = rules().archive
+    if not archive or not repo.is_folder(archive):
+        return []
+    kind = str(tool_input.get("type") or "").lower()
+    if kind and kind not in ("md", "markdown"):
+        return []
+    glob = str(tool_input.get("glob") or "")
+    keeps = [glob] if glob and not glob.startswith("!") else []
+    leaves = [glob[1:]] if glob.startswith("!") else []
+    place = search_place(str(tool_input.get("path") or "."), cwd, repo.root)
+    return archive_finding(archive) if archive_reached(place, archive, keeps, leaves) else []
+
+
+def search_option_values(args: list[str], shorts: tuple[str, ...], longs: tuple[str, ...]) -> list[str]:
+    """The values of the options named (`-g x`, `-gx`, `--glob x`, `--glob=x`)."""
+    values = []
+    for index, arg in enumerate(args):
+        if arg in shorts or arg in longs:
+            values.extend(args[index + 1:index + 2])
+        elif any(arg.startswith(long + "=") for long in longs):
+            values.append(arg.split("=", 1)[1])
+        elif any(arg.startswith(short) and len(arg) > len(short) and not arg.startswith("--") for short in shorts):
+            values.append(arg[2:])
+    return values
+
+
+def archive_shell_findings(name: str, args: list[str], cwd: str, repo: "Repo") -> list[Finding]:
+    """A recursive grep, rg, ag or ack, printing what it finds, from a folder above the archive."""
+    if name not in ("grep", "egrep", "fgrep", "rg", "ag", "ack") or not recursive_search_roots(name, args):
+        return []
+    archive = rules().archive
+    if not archive or not repo.is_folder(archive):
+        return []
+    for arg in args:
+        if arg == "--":
+            break
+        if arg in LISTS_ONLY_LONG or (re.fullmatch(r"-[A-Za-z]+", arg) and set(arg[1:]) & set("lLcq")):
+            return []
+    if name == "rg":
+        kinds = [kind.lower() for kind in search_option_values(args, ("-t",), ("--type",))]
+        if kinds and not set(kinds) & {"md", "markdown"}:
+            return []
+        if {kind.lower() for kind in search_option_values(args, ("-T",), ("--type-not",))} & {"md", "markdown"}:
+            return []
+        globs = search_option_values(args, ("-g",), ("--glob", "--iglob"))
+        keeps, leaves, folders = [g for g in globs if not g.startswith("!")], [g[1:] for g in globs if g.startswith("!")], []
+    elif name in ("grep", "egrep", "fgrep"):
+        keeps = search_option_values(args, (), ("--include",))
+        leaves = search_option_values(args, (), ("--exclude",))
+        folders = search_option_values(args, (), ("--exclude-dir",))
+    else:
+        keeps, leaves, folders = [], search_option_values(args, (), ("--ignore-dir", "--ignore-directory", "--ignore")), []
+    _, starts = search_words(name, args)
+    for start in starts or ["."]:
+        if archive_reached(search_place(start, cwd, repo.root), archive, keeps, leaves, folders):
+            return archive_finding(archive)
+    return []
 
 
 # Commands that list folders, and those that read the files a listing hands them through a pipe.
@@ -4857,6 +5028,7 @@ def shell_findings(command: str, cwd: str, repo: Repo, powershell: bool, depth: 
             findings.append(hidden("The command's name is built when it runs."))
         name = program(argv[0])
         args, raw_args = argv[1:], raw[1:]
+        findings += archive_shell_findings(name, args, here, repo)
 
         # What this command lists, for a writer or a reader after a pipe.
         roots = listing_roots(name, args, powershell)
@@ -5096,7 +5268,7 @@ def evaluate(payload: dict, repo: Repo) -> list[Finding]:
     tool_input = payload.get("tool_input") or {}
     cwd = payload.get("cwd") or repo.root
     if tool in READ_TOOLS:
-        return read_tool_findings(tool, tool_input, cwd)
+        return read_tool_findings(tool, tool_input, cwd) or archive_tool_findings(tool, tool_input, cwd, repo)
     if tool in FILE_TOOLS:
         return private_file_tool_findings(tool_input, cwd) + file_tool_findings(tool, tool_input, cwd, repo)
     if tool.startswith("mcp__"):
@@ -5117,6 +5289,7 @@ def decide(findings: list[Finding], mode: str) -> dict | None:
     refusals = [f for f in findings if f.level == DENY and mode == "enforce"]
     warnings = [f for f in findings if f.level == DENY and mode != "enforce"]
     questions = [f for f in findings if f.level == ASK]
+    notes = [f for f in findings if f.level == NOTE]
 
     def lines(group: list[Finding]) -> str:
         return " ".join(f"[{f.rule}] {f.reason}" for f in group)
@@ -5132,6 +5305,9 @@ def decide(findings: list[Finding], mode: str) -> dict | None:
             "guard (warn-only, not yet enforcing): this call breaks a CLAUDE.md rule and will be refused "
             "once the guard enforces. " + lines(warnings)
         )
+    if notes:
+        output["additionalContext"] = (output.get("additionalContext", "") + " guard (allowed, a note): "
+                                       + lines(notes)).strip()
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", **output}}
 
 

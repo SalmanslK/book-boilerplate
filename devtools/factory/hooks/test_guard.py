@@ -3255,3 +3255,90 @@ class GuardLauncherTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArchiveSearchTests(unittest.TestCase):
+    """Book D178: a search that would print docs/archive/ (closed history) into the session without naming it."""
+
+    ARCHIVE = ("archive-search", guard.DENY)
+
+    class WithArchive(FakeRepo):
+        def is_folder(self, rel: str) -> bool:
+            return rel.rstrip("/") in ("docs", "docs/archive") or super().is_folder(rel)
+
+    def judge(self, payload: dict, repo: guard.Repo | None = None) -> set[tuple[str, str]]:
+        return rules(payload, repo or self.WithArchive())
+
+    def grep(self, cwd: str = ROOT, **tool_input) -> set[tuple[str, str]]:
+        return self.judge({"tool_name": "Grep", "cwd": cwd, "tool_input": {"pattern": "rule", **tool_input}})
+
+    def test_a_search_that_prints_the_archive_without_naming_it_is_refused(self):
+        for label, found in (("the root", self.grep(output_mode="content")),
+                             ("docs/", self.grep(path="docs", output_mode="content")),
+                             ("a Markdown glob", self.grep(path=".", glob="*.md", output_mode="content")),
+                             ("the md type", self.grep(path="docs", type="md", output_mode="content")),
+                             ("from docs/ as the working folder", self.grep(cwd=at("docs"), output_mode="content"))):
+            with self.subTest(label):
+                self.assertEqual(found, {self.ARCHIVE})
+        for command in ("rg rule", "rg -n rule docs", "grep -rn rule docs", "grep -R rule .", "rg rule -g '*.md'",
+                        "ag rule docs", "cd docs && rg rule", "rg -i 'archive' docs/"):
+            with self.subTest(command):
+                self.assertIn(self.ARCHIVE, self.judge(shell_call(command)))
+
+    def test_a_search_aimed_at_the_archive_or_leaving_it_out_passes(self):
+        for label, found in (("files only, the default", self.grep()),
+                             ("a count", self.grep(output_mode="count")),
+                             ("the archive itself", self.grep(path="docs/archive", output_mode="content")),
+                             ("one archive file", self.grep(path="docs/archive/defects-closed.md", output_mode="content")),
+                             ("a live folder", self.grep(path="docs/plans", output_mode="content")),
+                             ("code", self.grep(path="src", output_mode="content")),
+                             ("a code glob", self.grep(glob="*.cs", output_mode="content")),
+                             ("a code type", self.grep(type="py", output_mode="content")),
+                             ("the archive left out", self.grep(glob="!docs/archive/**", output_mode="content")),
+                             ("left out from docs/", self.grep(path="docs", glob="!archive/**", output_mode="content"))):
+            with self.subTest(label):
+                self.assertEqual(found, set())
+        for command in ("rg -l rule", "rg --files-with-matches rule docs", "grep -rl rule docs", "rg -c rule",
+                        "rg rule docs/archive", "rg rule docs/archive/defects-closed.md", "grep rule docs/*.md",
+                        "rg rule src", "rg -t cs rule", "rg -T md rule", "rg rule -g '!docs/archive/**'",
+                        "rg rule docs --glob=!archive", "grep -rn --exclude-dir=archive rule docs",
+                        "grep -rn --include=*.cs rule .", "cat docs/archive/defects-closed.md",
+                        "ag --ignore-dir=archive rule docs"):
+            with self.subTest(command):
+                self.assertNotIn(self.ARCHIVE, self.judge(shell_call(command)))
+        self.assertEqual(self.judge({"tool_name": "Read", "cwd": ROOT,
+                                     "tool_input": {"file_path": at("docs/archive/defects-closed.md")}}), set())
+        self.assertEqual(self.judge({"tool_name": "Glob", "cwd": ROOT, "tool_input": {"pattern": "**/*.md"}}), set(),
+                         "Glob lists names; it prints no file")
+
+    def test_a_project_without_an_archive_is_not_judged(self):
+        self.assertEqual(rules({"tool_name": "Grep", "cwd": ROOT,
+                                "tool_input": {"pattern": "x", "output_mode": "content"}}), set())
+        self.assertEqual(rules(shell_call("rg rule docs")), set())
+
+    def test_the_setting_warns_or_switches_it_off(self):
+        import dataclasses
+        loaded = guard.rules()
+        try:
+            for mode, expected in (("warn", {("archive-search", guard.NOTE)}), ("off", set())):
+                with self.subTest(mode):
+                    guard._RULES[:] = [dataclasses.replace(loaded, archive_search=mode)]
+                    self.assertEqual(self.grep(output_mode="content"), expected)
+            guard._RULES[:] = [dataclasses.replace(loaded, archive_search="warn")]
+            findings = guard.evaluate(shell_call("rg rule docs"), self.WithArchive())
+            decision = guard.decide(findings, "enforce")["hookSpecificOutput"]
+            self.assertNotIn("permissionDecision", decision)
+            self.assertIn("docs/archive/", decision["additionalContext"])
+        finally:
+            guard._RULES[:] = [loaded]
+        with self.assertRaises(ValueError):
+            guard.archive_mode("sometimes")
+
+    def test_the_refusal_says_how_to_narrow_it(self):
+        findings = guard.evaluate({"tool_name": "Grep", "cwd": ROOT,
+                                   "tool_input": {"pattern": "x", "output_mode": "content"}}, self.WithArchive())
+        reason = guard.decide(findings, "enforce")["hookSpecificOutput"]["permissionDecisionReason"]
+        for words in ("docs/archive/", "never a current rule", "!docs/archive/**", "--exclude-dir=archive",
+                      "files_with_matches", "search docs/archive/ itself"):
+            with self.subTest(words):
+                self.assertIn(words, reason)

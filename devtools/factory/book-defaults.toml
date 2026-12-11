@@ -74,6 +74,11 @@ drive_connector = '(?i)^mcp__.*drive'
 drive_read_verbs = ["read", "search", "list", "get", "fetch", "download", "export", "find"]
 rclone_deleting = ["delete", "deletefile", "purge", "rmdir", "rmdirs", "cleanup", "dedupe", "sync", "bisync"]
 drive_reason = "A session never creates, moves or deletes on Google Drive; the FE guides reach it only through /book:publish-guides."
+# The closed history (Book D178): a search that would print `archive` into the session without naming it -
+# the Grep tool's content output, grep -r, rg, ag or ack from a folder above it - is refused ("refuse", saying
+# how to narrow it), allowed with a note ("warn"), or not judged ("off").
+archive = "docs/archive"
+archive_search = "refuse"
 
 # Generated documents: path = the command that writes them (a stack pack adds its own).
 [guard.generated]

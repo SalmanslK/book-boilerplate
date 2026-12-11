@@ -34,6 +34,11 @@ commit message, or in [`archive/`](../../docs/archive/).
   that keeps a dated log needs its row here first — otherwise the log has nowhere to go and
   piles up in the live file. An archive is written once and not maintained. Nothing in it is a
   current rule.
+- **Search the archive only for a history question** — why or when something changed, a closed id.
+  Every other search keeps to the live docs and the code, so closed history neither fills the
+  session nor sits beside the rules in force *[enforced: guard]*: it refuses a search that would
+  print `docs/archive/` without naming it, and says how to narrow it. A live document links to an
+  archive entry; it never copies the entry's text back.
 - **State a fact once and link to it.** Two copies drift, and the stale one is
   believed. **Counts live only where the rows are** — never copy "8 open defects" into
   prose — and never write down which FSD version is the current one; the
