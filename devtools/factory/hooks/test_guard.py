@@ -3286,9 +3286,20 @@ class ArchiveSearchTests(unittest.TestCase):
                         "ag rule docs", "cd docs && rg rule", "rg -i 'archive' docs/",
                         # found in review: a value option, rg's -L (follow), a value cluster, a path to --exclude-dir
                         "rg --sort path TODO", "ag --ignore-dir node_modules TODO", "rg -L rule", "rg -ecall docs",
-                        "grep -r --exclude-dir=docs/archive rule ."):
+                        "grep -r --exclude-dir=docs/archive rule .",
+                        # found in the second review: --color and -G take no separate value outside rg and ag, and a
+                        # glob from the folder above the repository is anchored there
+                        "grep -r --color foo docs src", "grep -r --colour foo docs src", "ag --color foo docs src",
+                        "ack --color foo docs src", "grep -r -G foo docs src", "cd .. && rg foo -g '!docs/archive/**'"):
             with self.subTest(command):
                 self.assertIn(self.ARCHIVE, self.judge(shell_call(command)))
+
+    def test_an_odd_glob_is_judged_not_a_crash(self):
+        for command in ("rg foo -g '![]a]'", "rg foo -g '![!]'", "grep -r --exclude-dir='[]' foo ."):
+            with self.subTest(command):
+                self.assertIn(self.ARCHIVE, self.judge(shell_call(command)))
+        self.assertEqual(self.grep(glob="![]x]", output_mode="content"), {self.ARCHIVE})
+        self.assertEqual(self.grep(glob="!docs/[a]rchive/**", output_mode="content"), set())
 
     def test_a_search_aimed_at_the_archive_or_leaving_it_out_passes(self):
         for label, found in (("files only, the default", self.grep()),
@@ -3311,7 +3322,8 @@ class ArchiveSearchTests(unittest.TestCase):
                         "rg rule docs --glob=!archive", "grep -rn --exclude-dir=archive rule docs",
                         "grep -rn --include=*.cs rule .", "cat docs/archive/defects-closed.md",
                         "ag --ignore-dir=archive rule docs", "rg -g 'docs/*.md' rule", "rg --color never docs src",
-                        "rg --max-filesize 1M docs src", "grep -rln rule docs", "rg -lw rule"):
+                        "rg --max-filesize 1M docs src", "grep -rln rule docs", "rg -lw rule",
+                        "rg -ecall src", "rg -nfpats src", "cd .. && rg foo -g '!*/docs/archive/**'"):
             with self.subTest(command):
                 self.assertNotIn(self.ARCHIVE, self.judge(shell_call(command)))
         self.assertEqual(self.judge({"tool_name": "Read", "cwd": ROOT,
