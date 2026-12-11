@@ -9,6 +9,7 @@ use, each holding its own credential. It is not a command of its own from Book v
     book review-scope [paths...] [--range A...B] which review checklist files a change needs read
     book jira <key>                             read one Jira Task or Bug, read only
     book ai-files [<pr>]                        CI: a change to the files that steer the AI is made or approved by an owner
+    book plan-check [--base origin/<branch>]    a branch that changes code is tied to a plan (Book D180)
     book protection [--check]                   read the branch restrictions back from Bitbucket
     book pr-check [<pr>]                        a PR description has what CLAUDE.md asks for
     book fsd-threads [--save]                   the live FSD against the last check
@@ -1245,6 +1246,9 @@ def command_pr(root: Path, config: Config, args: argparse.Namespace) -> str:
                     else "Its last verdict was for another commit." if reviewed_at != head(root)
                     else f"It answered {verdict}.")
             raise FactoryError(f"Run /book:self-review on this commit first; it must answer READY (CLAUDE.md, Git). {last}")
+        unplanned = plan_problems(root, config, destination, branch)
+        if unplanned:
+            raise FactoryError(unplanned[0])
         if local_ci_required(config):
             result, passed_at = recorded_local_ci(root)
             if result != "PASS" or passed_at != head(root):
@@ -1652,6 +1656,75 @@ def ai_files_touched(root: Path, config: Config, destination: str, head_ref: str
         raise FactoryError(f"no merge base between origin/{destination} and {head_ref[:12]}, so the files that steer "
                            "the AI this change touches are unknown. Fetch both and run again.")
     return ai_files_changed(root, settings, base, head_ref)
+
+
+# ---------------------------------------------------------------- a feature through its plan (Book D180)
+
+PLANS_FOLDER = "docs/plans"
+PLAN_DEFAULTS = {"code_paths": ["src/**"], "exempt_paths": [],
+                 "exempt_branches": ["fix/*", "hotfix/*", "chore/*", "release/*", "revert/*"]}
+JIRA_KEY = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]+-\d+)(?![A-Za-z0-9])")
+
+
+def plan_settings(config: Config) -> dict:
+    """`[plans]`: which changed paths are code, which of them never need a plan, which branches are exempt."""
+    held = config.raw.get("plans") or {}
+    return {key: list(held.get(key, default)) for key, default in PLAN_DEFAULTS.items()}
+
+
+def plan_problems(root: Path, config: Config, destination: str, branch: str = "", head_ref: str = "HEAD") -> list[str]:
+    """
+    "Every feature gets a plan before it gets code" (.claude/book/rules.md, Features), held at the pull request
+    (Book D180): a branch that changes code (`[plans] code_paths`, less `exempt_paths`) against
+    origin/<destination> is tied to a plan in one of three ways — it changes a plan in docs/plans/; its name or
+    a commit message names a plan (`docs/plans/<name>.md`, `plans/<name>`); or a Jira key in its name or a
+    commit message is one a plan lists (its Tasks' Jira column). A branch `[plans] exempt_branches` names
+    (a defect fix, a chore) needs none. A branch with no code change passes.
+    """
+    settings = plan_settings(config)
+    branch = branch or os.environ.get("BITBUCKET_BRANCH") or current_branch(root)
+    if any(glob_match(branch, pattern) for pattern in settings["exempt_branches"]):
+        return []
+    base = git_out(root, "merge-base", f"origin/{destination}", head_ref)
+    if not base:
+        raise FactoryError(f"no merge base between origin/{destination} and {head_ref[:12]}, so the code this branch "
+                           "changes is unknown. Fetch both and run again.")
+    changed = git_strict(root, "diff", "--no-renames", "--name-only", base, head_ref).splitlines()
+    code = [path for path in changed if any(glob_match(path, glob) for glob in settings["code_paths"])
+            and not any(glob_match(path, glob) for glob in settings["exempt_paths"])]
+    if not code:
+        return []
+    if any(path.startswith(PLANS_FOLDER + "/") and path.endswith(".md") and not path.endswith("/_template.md")
+           for path in changed):
+        return []
+    plans = [path for path in sorted((root / PLANS_FOLDER).glob("*.md")) if path.name != "_template.md"]
+    said = branch + "\n" + git_out(root, "log", "--format=%B", f"{base}..{head_ref}")
+    if any(re.search(rf"(?<![\w-])(?:plans/{re.escape(plan.stem)}\b|{re.escape(plan.stem)}\.md\b)", said)
+           for plan in plans):
+        return []
+    keys = set(JIRA_KEY.findall(said))
+    if keys and any(any(re.search(rf"(?<![A-Za-z0-9]){re.escape(key)}(?!\d)", plan.read_text(encoding="utf-8",
+                                                                                            errors="replace"))
+                        for key in keys) for plan in plans):
+        return []
+    listing = ", ".join(code[:5]) + (f" and {len(code) - 5} more" if len(code) > 5 else "")
+    return [f"{branch or 'this branch'} changes code ({len(code)} file(s): {listing}) and is tied to no plan. Every "
+            "feature gets a plan before it gets code (.claude/book/rules.md, Features; Book D180): change its plan "
+            "in docs/plans/, or name it in a commit message (docs/plans/<name>.md), or use a Jira key its Tasks "
+            "list; a defect fix goes on fix/<id>-<slug>, a chore on chore/<slug> ([plans] in "
+            "devtools/factory/factory.toml)"]
+
+
+def command_plan_check(root: Path, config: Config, args: argparse.Namespace) -> tuple[str, bool]:
+    """ci-local.sh and `pr open`: a branch that changes code is tied to a plan (Book D180)."""
+    base = (getattr(args, "base", "") or config.raw["base_ref"]).removeprefix("origin/")
+    try:
+        problems = plan_problems(root, config, base)
+    except FactoryError as error:
+        return f"Could not check the plan: {error}", False
+    if problems:
+        return "\n".join(problems), False
+    return "Plan: the branch's code is tied to a plan, or needs none.", True
 
 
 def ai_files_line(root: Path, config: Config, destination: str) -> str:
@@ -2320,6 +2393,9 @@ def parser(prog: str = "book") -> argparse.ArgumentParser:
                           help="ci-local.sh: the Local CI section's 'AI files:' line for this branch against base_ref")
     ai_files.add_argument("--base", default="",
                           help="with --list: the PR's destination (origin/<branch>) in place of base_ref, for a promotion")
+    plan_check = sub.add_parser("plan-check", help="a branch that changes code is tied to a plan (Book D180)")
+    plan_check.add_argument("--base", default="",
+                            help="the PR's destination (origin/<branch>) in place of base_ref, for a promotion")
     jira_parser = sub.add_parser("jira", help="read one Jira issue — a Task or a Bug; read only, the token stays in this process")
     jira_parser.add_argument("key", help="the issue key, e.g. PROJ-376")
     threads = sub.add_parser("fsd-threads", help="the live FSD against the last check; --save keeps its comment threads")
@@ -2376,7 +2452,7 @@ def parser(prog: str = "book") -> argparse.ArgumentParser:
 
 COMMANDS: dict[str, Callable] = {
     "pr": command_pr, "reviewed": command_reviewed, "fingerprint": command_fingerprint, "review-scope": command_review_scope, "protection": command_protection, "pr-check": command_pr_check,
-    "ai-files": command_ai_files, "jira": command_jira, "fsd-threads": command_fsd_threads, "fsd-page": command_fsd_page,
+    "ai-files": command_ai_files, "plan-check": command_plan_check, "jira": command_jira, "fsd-threads": command_fsd_threads, "fsd-page": command_fsd_page,
     "requirements": command_requirements, "impact": command_impact, "sync-plan": command_sync_plan,
     "deploy": command_deploy, "book": command_book, "settings": command_settings,
     "config": command_config,

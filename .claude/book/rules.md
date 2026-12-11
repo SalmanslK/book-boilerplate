@@ -81,7 +81,10 @@ in the archive, a chat or a PR thread is not in force until it is in one of thos
   the best evidence, and where it contradicts itself, ask
   ([Which document wins](../../docs/open-questions.md#which-document-wins)).
 - **Every feature gets a plan before it gets code**, from `docs/plans/_template.md`, with a row in
-  [`project.md` Part 1](../../docs/project.md#part-1--features-and-phasing).
+  [`project.md` Part 1](../../docs/project.md#part-1--features-and-phasing). A branch that changes code is
+  tied to its plan — it changes the plan, names it in a commit (`docs/plans/<name>.md`), or carries a Jira key
+  the plan's Tasks list; a defect fix goes on `fix/…`, a chore on `chore/…` (`[plans]`)
+  *[enforced: `book plan-check`, CI]*, and `book pr open` refuses one that is not.
 - **The plan and the code stay in sync, in the same commit.** A deviation from an approved plan is discussed
   before it is built.
 - **Update a feature's status in `project.md` Part 1, and a task's in its plan's Tasks, when it changes.**

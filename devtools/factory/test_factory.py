@@ -596,15 +596,18 @@ class RepositoryTests(unittest.TestCase):
                           encoding="utf-8")
 
     def pushed_branch(self, name: str = "chore/x", reviewed: bool = True, local_ci: bool = True,
-                      files: dict[str, str] | None = None, ai_line: bool = True) -> Path:
+                      files: dict[str, str] | None = None, ai_line: bool = True, plan: bool = True) -> Path:
         """A work branch, its commit on origin and, unless told otherwise, passed by /book:self-review and by
-        ci-local.sh; returns a body file. `files` are written into the same commit."""
+        ci-local.sh; returns a body file. `files` are written into the same commit, with a change to a plan
+        unless `plan` is false."""
         origin = Path(self.folder.name + "-origin")
         git(Path(self.folder.name).parent, "init", "-q", "--bare", str(origin))
         self.addCleanup(shutil.rmtree, origin, True)
         git(self.root, "remote", "add", "origin", str(origin))
         git(self.root, "checkout", "-q", "--no-track", "-b", name)
-        (self.root / "docs" / "plans" / "business-units.md").write_text("# Business units, changed\n", encoding="utf-8")
+        if plan:
+            (self.root / "docs" / "plans" / "business-units.md").write_text("# Business units, changed\n",
+                                                                            encoding="utf-8")
         for rel, text in (files or {}).items():
             (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.root / rel).write_text(text, encoding="utf-8")
@@ -1001,6 +1004,75 @@ class RepositoryTests(unittest.TestCase):
             code, out = self.factory("pr", "open", "--title", "A change", "--body-file", str(body))
         self.assertEqual(code, 1, out)
         self.assertIn("not valid TOML", out)
+        client.create_pull_request.assert_not_called()
+
+    def planned_branch(self, name: str, files: dict[str, str], message: str = "A change") -> tuple[int, str]:
+        """A branch from dev with `files` in one commit, then `book plan-check` on it (Book D180)."""
+        git(self.root, "checkout", "-q", "--no-track", "-b", name, "dev")
+        for rel, text in files.items():
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text(text, encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", message)
+        return self.factory("plan-check", "--base", "origin/dev")
+
+    def on_dev(self, message: str) -> None:
+        """Commits what is staged on dev and makes it origin/dev."""
+        git(self.root, "commit", "-qam", message)
+        git(self.root, "update-ref", "refs/remotes/origin/dev", "HEAD")
+
+    def test_plan_check_refuses_code_tied_to_no_plan(self):
+        code, out = self.planned_branch("feature/invoices", {"src/Invoices.cs": "class Invoices {}\n"})
+        self.assertEqual(code, 1, out)
+        self.assertIn("tied to no plan", out)
+        self.assertIn("src/Invoices.cs", out)
+
+    def test_plan_check_passes_a_branch_that_changes_its_plan(self):
+        code, out = self.planned_branch("feature/units", {"src/Units.cs": "class Units {}\n",
+                                                          "docs/plans/business-units.md": "# Business units, v2\n"})
+        self.assertEqual(code, 0, out)
+
+    def test_plan_check_passes_a_plan_named_in_a_commit_or_the_branch(self):
+        code, out = self.planned_branch("feature/units", {"src/Units.cs": "class Units {}\n"},
+                                        "Add units (docs/plans/business-units.md)")
+        self.assertEqual(code, 0, out)
+        code, out = self.planned_branch("feature/plans/business-units-api", {"src/Api.cs": "class Api {}\n"})
+        self.assertEqual(code, 0, out)
+
+    def test_plan_check_passes_a_jira_key_a_plan_lists_and_refuses_one_it_does_not(self):
+        (self.root / "docs" / "plans" / "business-units.md").write_text(
+            "# Business units\n\n| Task | Jira |\n|---|---|\n| Units API | PRJ-12 |\n", encoding="utf-8")
+        self.on_dev("Plan lists PRJ-12")
+        code, out = self.planned_branch("feature/PRJ-12-units", {"src/Units.cs": "class Units {}\n"})
+        self.assertEqual(code, 0, out)
+        code, out = self.planned_branch("feature/PRJ-123-other", {"src/Other.cs": "class Other {}\n"})
+        self.assertEqual(code, 1, out)
+
+    def test_plan_check_exempts_fix_and_chore_branches_and_a_change_with_no_code(self):
+        for name in ("fix/D12-null", "chore/tidy"):
+            code, out = self.planned_branch(name, {f"src/{name.replace('/', '-')}.cs": "class X {}\n"})
+            self.assertEqual(code, 0, f"{name}: {out}")
+        code, out = self.planned_branch("feature/readme", {"README.md": "# Read me\n"})
+        self.assertEqual(code, 0, out)
+
+    def test_plan_check_reads_the_projects_plans_settings(self):
+        config = self.root / factory.CONFIG_RELATIVE
+        config.write_text(config.read_text(encoding="utf-8") + '\n[plans]\ncode_paths = ["app/**"]\n'
+                          'exempt_paths = ["app/generated/**"]\nexempt_branches = []\n', encoding="utf-8")
+        self.on_dev("Plans settings")
+        code, out = self.planned_branch("feature/gen", {"app/generated/Api.cs": "x\n", "src/Old.cs": "x\n"})
+        self.assertEqual(code, 0, out)
+        code, out = self.planned_branch("fix/D1-x", {"app/Thing.cs": "x\n"})
+        self.assertEqual(code, 1, out)
+
+    def test_pr_open_refuses_code_tied_to_no_plan(self):
+        body = self.pushed_branch(name="feature/invoices", files={"src/Invoices.cs": "class Invoices {}\n"},
+                                  plan=False)
+        client = self.bitbucket()
+        with mock.patch.object(factory, "bitbucket_client", return_value=client):
+            code, out = self.factory("pr", "open", "--title", "Add invoices", "--body-file", str(body))
+        self.assertEqual(code, 1, out)
+        self.assertIn("tied to no plan", out)
         client.create_pull_request.assert_not_called()
 
     def test_pr_open_refuses_a_description_without_the_ai_files_line_when_ai_files_changed(self):

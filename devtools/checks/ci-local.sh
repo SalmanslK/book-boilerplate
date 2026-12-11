@@ -162,7 +162,7 @@ runs() { # runs <step's lowest tier>: whether this run reaches that step
     esac
 }
 
-step "The book, skills, private data, protected paths, commit messages, task roll-up, rules"
+step "The book, skills, private data, protected paths, commit messages, task roll-up, plans, rules"
 $py devtools/checks/check-book.py || fail "check-book.py"
 $py devtools/checks/check-skills.py || fail "check-skills.py"
 $py devtools/checks/check-private-data.py --tracked || fail "check-private-data.py --tracked"
@@ -170,6 +170,8 @@ $py devtools/checks/check-protected-paths.py --base "$base" || fail "check-prote
 $py devtools/checks/check-commit-msg.py --commits "$base..HEAD" || fail "check-commit-msg.py --commits"
 $py devtools/checks/check-private-data.py --commits "$base..HEAD" --accepted-from "$base" || fail "check-private-data.py --commits"
 $py devtools/checks/gen-task-rollup.py --check --base "$base" || fail "gen-task-rollup.py --check"
+# A branch that changes code is tied to a plan: it changes one, names one, or carries a Jira key one lists (Book D180).
+$py devtools/book.py plan-check --base "$base" || fail "book plan-check"
 $py devtools/checks/check-rules.py --check || fail "check-rules.py --check"
 # Every tracked file against [[code_rules]]: the allow-lists counted both ways, the required patterns present.
 $py devtools/checks/check-code-rules.py || fail "check-code-rules.py"

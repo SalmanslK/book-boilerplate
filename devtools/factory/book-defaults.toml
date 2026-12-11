@@ -110,6 +110,15 @@ capture_day = "friday"
 [requirements.sources.folders]
 "FSD" = "fsd"
 
+# `book plan-check` (Book D180), run by ci-local.sh and `book pr open`: a branch that changes a `code_paths`
+# file (and not only `exempt_paths` ones) is tied to a plan in docs/plans/ - it changes one, names it in a
+# commit message or its own name, or carries a Jira key a plan lists. A branch named by `exempt_branches`
+# (a defect fix, a chore) needs none.
+[plans]
+code_paths = ["src/**"]
+exempt_paths = []
+exempt_branches = ["fix/*", "hotfix/*", "chore/*", "release/*", "revert/*"]
+
 # What ci-local.sh, check-rules.py (the `tests` enforcer) and the deploy gate run. An empty command is
 # reported N/A, never OK.
 [commands]

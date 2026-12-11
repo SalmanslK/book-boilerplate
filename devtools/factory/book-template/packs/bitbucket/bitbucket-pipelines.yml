@@ -456,6 +456,8 @@ definitions:
           # finding, and a promotion's destination does not hold the list until the promotion brings it.
           - python3 devtools/checks/check-private-data.py --commits "origin/${BITBUCKET_PR_DESTINATION_BRANCH:-dev}..HEAD" --accepted-from origin/dev
           - python3 devtools/checks/gen-task-rollup.py --check
+          # A branch that changes code is tied to a plan (Book D180).
+          - python3 devtools/book.py plan-check --base "origin/${BITBUCKET_PR_DESTINATION_BRANCH:-dev}"
           # Every rule CLAUDE.md marks [enforced] still names a test or check that exists and runs here.
           - python3 devtools/checks/check-rules.py --check
           - if [ -f devtools/checks/check-test-setup.py ]; then python3 devtools/checks/check-test-setup.py; else echo "check-test-setup.py is not in this project (declined), skipped."; fi
