@@ -1,6 +1,6 @@
 # Book v1.8 — GitHub, and release notes in every Book
 
-**Status:** `In progress` · **Owner:** Boilerplate owner · **FSD:** — · **Checked against:** — · **FE guide:** — · **Depends on:** Book v1.7
+**Status:** `Built` · **Owner:** Boilerplate owner · **FSD:** — · **Checked against:** — · **FE guide:** — · **Depends on:** Book v1.7
 
 A Book runs on GitHub as it does on Bitbucket, and every Book writes a build's release notes, not only a Book with the
 fe-guides pack. Each release on this line, and what a project does to take it, is in
@@ -58,12 +58,12 @@ described; *needs a repro* means the code reads right and the report may come fr
 | 2 | The github pack: the workflow, its defaults, `book init` and `book verify` know it (§1) | — | BE | Built | — | — | — |
 | 3 | Release notes in the core: the folder, the owner row and the `<env>-build-<n>` names (§1) | — | BE | Built | — | — | — |
 | 4 | `ai-files` approvals and the `protection` read-back on GitHub (§1) | — | BE | Built | — | — | — |
-| 5 | A brief for a project with no FSD: `setup` fills `docs/system-overview.md`, and a plan cites it | — | BE | Not started | — | — | — |
+| 5 | A brief for a project with no FSD: not built as its own step. `/book:baseline` writes `system-overview.md` from the code and plans from it | — | BE | Dropped | — | — | — |
 | 6 | The .NET pack reads its project folders from settings (§3 b): not done. The pack is one layout and says so in the READMEs and the setup skill; another layout takes `stack = "none"` | — | BE | Dropped | — | — | — |
 | 7 | The Book's ignore rules go into an existing `.gitignore` (§3 j, c) | — | BE | Built | — | — | — |
 | 8 | Hooks are executable on Windows: a failing test first (§3 d) | — | BE | Built | — | — | — |
 | 9 | A Book with no tracker has no Jira section to fill (§3 e) | — | BE | Built | — | — | — |
-| 10 | The code and test folders are answers at init, not assumptions (§3 f) | — | BE | Not started | — | — | — |
+| 10 | The code folders are an answer at init (`code_dirs`, `src` unless said), written as `[plans] code_paths` and `[impact] source_roots` (§3 f) | — | BE | Built | — | — | — |
 | 11 | A personal project is asked for no client documents (§3 g) | — | BE | Built | — | — | — |
 | 12 | A project's own skills may keep their own format (§3 h) | — | BE | Built | — | — | — |
 | 13 | `private-data-fixtures.txt` for fake test data, read from HEAD or the destination (§3 i) | — | BE | Built | — | — | — |

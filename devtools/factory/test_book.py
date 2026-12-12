@@ -336,7 +336,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.26"}}
+        version = {"book": {"book_version": "1.7.27"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1418,6 +1418,45 @@ class NeutralDocuments(unittest.TestCase):
         none = self.skeleton("tests-CLAUDE.md.tmpl", stack="none")
         self.assertIn("No test counts queries yet", none)
         self.assertNotIn("how a test counts queries", none)
+
+
+class CodeFolders(unittest.TestCase):
+    """The code folders are an answer at init, `src` unless said (Book v1.8 task 10)."""
+
+    def write(self, folder: Path, **over) -> Path:
+        values = dict(PARAMS, **over)
+        path = folder / "book.toml"
+        path.write_text("[book]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in values.items()), encoding="utf-8")
+        return path
+
+    def test_no_answer_means_src_and_adds_nothing_to_factory_toml(self):
+        with tempfile.TemporaryDirectory() as folder:
+            params = book.load_params(self.write(Path(folder)))
+        self.assertEqual(params["code_dirs"], ["src"])
+        self.assertEqual(book.layout_settings(params), "")
+
+    def test_other_folders_become_the_plan_and_impact_settings(self):
+        text = book.layout_settings({"code_dirs": ["app", "lib/core/"]})
+        self.assertIn('code_paths = ["app/**", "lib/core/**"]', text)
+        self.assertIn('source_roots = ["app/", "lib/core/"]', text)
+
+    def test_a_folder_that_cannot_be_one_is_refused(self):
+        for bad in ("/etc", "../up", "a b", "", "src/**"):
+            with self.subTest(bad), tempfile.TemporaryDirectory() as folder:
+                with self.assertRaises(book.BookError):
+                    book.load_params(self.write(Path(folder), code_dirs=[bad]))
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(book.BookError):
+            book.load_params(self.write(Path(folder), code_dirs="src"))
+
+    def test_init_writes_settings_the_checks_then_read(self):
+        root = HERE.parents[1]
+        with tempfile.TemporaryDirectory(prefix="book-dirs-") as folder:
+            target = Path(folder)
+            git(target, "init", "-q")
+            book.init(target, dict(PARAMS, code_dirs=["backend"]), MANIFEST, root, book.real_runner)
+            merged = book_config.load(target)
+            self.assertEqual(merged["plans"]["code_paths"], ["backend/**"])
+            self.assertEqual(merged["impact"]["source_roots"], ["backend/"])
 
 
 class GuardPathsFollowTheStack(unittest.TestCase):

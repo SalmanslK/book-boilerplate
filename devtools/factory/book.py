@@ -1223,6 +1223,13 @@ def load_params(path: Path) -> dict:
         raise BookError(f"The parameter file has no answer for: {', '.join(missing)}. Ask the person; "
                         "an empty string means \"not yet\", and leaves a slot to fill.")
     params.setdefault("packs", [])
+    # Where the project's code lives (a folder name each, no slash): `src` unless it says otherwise.
+    params.setdefault("code_dirs", ["src"])
+    dirs = params["code_dirs"]
+    if (not isinstance(dirs, list) or not dirs or not all(
+            isinstance(d, str) and re.fullmatch(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*", d) and ".." not in d for d in dirs)):
+        raise BookError('code_dirs is a list of folders from the repository root, none starting with a slash: '
+                        'code_dirs = ["src"], or ["app", "lib"], or ["backend/service"].')
     # Types first: a string where a list belongs is split into characters, and the string "false" is true.
     if not isinstance(params["packs"], list) or not all(isinstance(p, str) for p in params["packs"]):
         raise BookError('packs is a list: packs = ["deploy", "fe-guides"], or [] for none.')
@@ -1403,6 +1410,17 @@ Client documents folder: <link>
 (Delete the lines the project does not have. Add one line per live source.)"""
 OTHER_LINKS_NONE = "(No other live source yet. Add one line per source the project has, and its folder under the right heading below.)"
 
+def layout_settings(params: dict) -> str:
+    """`[plans]` and `[impact]` for a project whose code is not under `src/`; nothing when it is (the defaults hold)."""
+    dirs = [str(d).strip("/") for d in params.get("code_dirs") or ["src"]]
+    if dirs == ["src"]:
+        return ""
+    return ("\n# Where this project's code lives: a branch that changes it is tied to a plan (`book plan-check`), and\n"
+            "# `book impact` reads these folders as source.\n[plans]\n"
+            f"code_paths = [{', '.join(json.dumps(d + '/**') for d in dirs)}]\n\n"
+            f"[impact]\nsource_roots = [{', '.join(json.dumps(d + '/') for d in dirs)}]")
+
+
 # The skeleton's Jira section: with `jira_site = "none"` it is the answer, with no slot left to fill.
 JIRA_NONE = "No tracker: work is not tied to a ticket key. A `fix/` branch names its defect id (`fix/D12-short-slug`)."
 JIRA_TRACKED = ("Jira-tracked work carries the key `{key}`: `fix/{key}-310-short-slug`.\n\n"
@@ -1464,6 +1482,7 @@ def fill_skeleton(text: str, params: dict) -> str:
                         "# applied / never_by_hand: files that are never changed once on the base branch (a stack's migrations, say)."),
         "requirements_rules": REQUIREMENTS_NO_FSD if str(params["fsd_link"]).strip().lower() == "none" else REQUIREMENTS_CLIENT,
         "architecture_sections": ARCHITECTURE_DOTNET if params.get("stack") == "dotnet" else ARCHITECTURE_NEUTRAL,
+        "layout_settings": layout_settings(params),
         "skip_skeletons": '["docs/qa-artifact-test-suite.md"]' if str(params["fsd_link"]).strip().lower() == "none" else "[]",
         "jira_section": JIRA_NONE if no_tracker else JIRA_TRACKED.format(
             key=params["jira_key"] or "<!-- FILL: Jira project key -->"),

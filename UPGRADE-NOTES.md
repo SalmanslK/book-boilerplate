@@ -4,6 +4,14 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.27** (book plugin v1.0.28): `book init` takes `code_dirs` (a list of folders from the repository root; `["src"]`
+when left out), and for any other answer writes `[plans] code_paths` and `[impact] source_roots` in `factory.toml`, so a
+project whose code is not under `src/` has branches tied to plans and `book impact` reading the right folders. No change
+for a project that keeps `src/`. A 1.7 project upgrades with `book upgrade --apply`, then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.28` by hand.
+- A project whose code is not under `src/` sets `[plans] code_paths` and `[impact] source_roots` to its folders (a project
+  that already did needs nothing).
+
 **1.7.26** (book plugin v1.0.27): fixes found installing the Book in six brownfield projects. `book init` merges the
 Book's ignore rules into an existing `.gitignore` between two marker lines, makes every hook in `.githooks/` executable
 (a project that sets `core.fileMode=false` too), and writes neutral documents with no .NET, FSD, tracker or QA-suite

@@ -35,7 +35,7 @@ generated from them. **Status:** `Not started` · `In progress` · `Built` · `B
 | [Book v1.6 — The common parts, written once](plans/book-v1-6-common-split.md#10-tasks) | 11 of 11 built | — | — |
 | [Book v1.5 — Retiring the old names](plans/book-v1.5.md#9-tasks) | 4 of 4 built | — | — |
 | [Book v1.7 — The skills' scripts in the Book](plans/book-v1.7.md#3-tasks) | 2 of 4 built | 3. Project checks in the hooks: a settings hook for a project's own checks (D97, §2) | — |
-| [Book v1.8 — GitHub, and release notes in every Book](plans/book-v1.8.md#4-tasks) | 13 of 15 built | 5. A brief for a project with no FSD: setup fills docs/system-overview.md, and a plan cites it | — |
+| [Book v1.8 — GitHub, and release notes in every Book](plans/book-v1.8.md#4-tasks) | 14 of 14 built | — | — |
 | [Book v1.0.0](plans/book-v1.md#9-tasks) | 9 of 9 built | — | — |
 <!-- task-rollup:end -->
 
@@ -46,8 +46,6 @@ generated from them. **Status:** `Not started` · `In progress` · `Built` · `B
 |---|---|---|---|---|---|
 | [Book v1.7 — The skills' scripts in the Book](plans/book-v1.7.md#3-tasks) | 3 | Project checks in the hooks: a settings hook for a project's own checks (D97, §2) | BE | Not started | — |
 | [Book v1.7 — The skills' scripts in the Book](plans/book-v1.7.md#3-tasks) | 4 | check-requirements in CI and verify, and the `Requirement` trait scan (§2) | BE | Not started | — |
-| [Book v1.8 — GitHub, and release notes in every Book](plans/book-v1.8.md#4-tasks) | 5 | A brief for a project with no FSD: `setup` fills `docs/system-overview.md`, and a plan cites it | BE | Not started | — |
-| [Book v1.8 — GitHub, and release notes in every Book](plans/book-v1.8.md#4-tasks) | 10 | The code and test folders are answers at init, not assumptions (§3 f) | BE | Not started | — |
 <!-- open-tasks:end -->
 
 ### Delivery pace
@@ -107,7 +105,7 @@ The open questions by state and the open defects by type and source, counted fro
 
 | Feature | Plan | FE guide | Status | Owner | Depends on |
 |---|---|---|---|---|---|
-| Book v1.8 | [book-v1.8](plans/book-v1.8.md) | — | `In progress` | Boilerplate owner | Book v1.7 |
+| Book v1.8 | [book-v1.8](plans/book-v1.8.md) | — | `Built` | Boilerplate owner | Book v1.7 |
 
 ### Dependency map
 
