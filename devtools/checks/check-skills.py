@@ -17,7 +17,10 @@ For each `.claude/skills/<folder>/SKILL.md`:
 2. `name` is present and equals the folder's name.
 3. `description` is present, not empty, and at most 1,024 characters (the portable limit; the
    listing cuts at 1,536).
-4. It ends with a `## What next` section: every skill says what comes after it.
+4. It ends with a `## What next` section: every skill says what comes after it. That one is the Book's own
+   habit, not Claude Code's: a project's own skill, written before the Book, gets a warning for it and not a
+   failure. `[skills] what_next = "require"` in factory.toml makes it a failure again; the rest are what
+   Claude Code needs, and stay failures.
 
 For each `.claude/agents/<name>.md` (the project's own agents, if it has any; the Book's are the plugin's): a frontmatter block whose keys are ones Claude
 Code reads for an agent, `name` equal to the file's name, a description within the same limit, and a
@@ -30,6 +33,7 @@ from __future__ import annotations
 
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,9 +66,21 @@ def frontmatter(text: str) -> dict[str, str] | None:
     return fields
 
 
+def what_next_is_required(root: Path) -> bool:
+    """`[skills] what_next = "require"` in the project's factory.toml; anything else, or no file, is a warning."""
+    config = root / "devtools" / "factory" / "factory.toml"
+    try:
+        value = (tomllib.loads(config.read_text(encoding="utf-8")).get("skills") or {}).get("what_next", "warn")
+    except (OSError, ValueError):
+        return False
+    return str(value).strip().lower() == "require"
+
+
 def problems(root: Path = ROOT) -> tuple[list[str], list[str], int]:
     """(failures, warnings, total description length) for every skill under root."""
     failures: list[str] = []
+    warned: list[str] = []
+    required = what_next_is_required(root)
     total = 0
     skills = sorted((root / ".claude" / "skills").glob("*/SKILL.md"))
     for path in skills:
@@ -87,7 +103,9 @@ def problems(root: Path = ROOT) -> tuple[list[str], list[str], int]:
             failures.append(f"{rel}: description is {len(description):,} characters; the limit is {DESCRIPTION_LIMIT:,}")
         total += len(description)
         if not re.search(r"^## What next\s*$", text.replace("\r\n", "\n"), re.M):
-            failures.append(f"{rel}: no `## What next` section — every skill says what comes after it")
+            (failures if required else warned).append(
+                f"{rel}: no `## What next` section — the Book's skills say what comes after them"
+                + ("" if required else " (a warning for a skill of the project's own; `[skills] what_next = \"require\"` makes it a failure)"))
     for path in sorted((root / ".claude" / "agents").glob("*.md")):
         rel = path.relative_to(root).as_posix()
         fields = frontmatter(path.read_text(encoding="utf-8"))
@@ -105,7 +123,7 @@ def problems(root: Path = ROOT) -> tuple[list[str], list[str], int]:
                             f"; it must be present and at most {DESCRIPTION_LIMIT:,}")
         if not fields.get("tools"):
             failures.append(f"{rel}: no `tools` list — an agent without one inherits every tool")
-    warnings = []
+    warnings = list(warned)
     if total > LISTING_BUDGET:
         warnings.append(f"the {len(skills)} descriptions total {total:,} characters, over the {LISTING_BUDGET:,} "
                         "budget: past the session's listing budget the least-used skills lose their descriptions "

@@ -26,6 +26,13 @@ main) does not hold the list until that promotion brings it. No list there, or a
 no --accepted-from, accepts nothing. --staged and --tracked consult no list: the accepted findings are
 history, and neither mode reads history.
 
+A test that must hold a fake token or a made-up home path (a redaction test, say) is the other case: a
+fixture, not history. `private-data-fixtures.txt` lists each as `<path glob> | <kind, as this check prints it> |
+<reason>`, and every mode skips a finding of that kind in a file that matches. The list is read as the commit it
+names holds it (--accepted-from <ref>, else HEAD), never the working copy, so a change cannot allow its own
+fake token: the entry takes effect once the commit that adds it exists, and a change to the file is the
+AI-file owner's to review (devtools/checks/ is in [ai_files]).
+
 docs/archive/ and requirements/ — written once and never maintained, and the client's own documents — are
 scanned for credentials only: a home-folder path or a person's identity there is a question for a person,
 a credential is still a build failure. graphify-out/ is generated and never scanned.
@@ -36,7 +43,7 @@ other way, and CI catches a clone that never enabled the hook.
 
 Usage (from the repository root):
     python3 devtools/checks/check-private-data.py --staged    # pre-commit: what this commit adds
-    python3 devtools/checks/check-private-data.py --tracked   # CI: every tracked file
+    python3 devtools/checks/check-private-data.py --tracked [--accepted-from <ref>]   # CI: every tracked file
     python3 devtools/checks/check-private-data.py --commits <base>..HEAD [--accepted-from <ref>]   # CI: what each commit added
 
 Python 3, standard library only.
@@ -63,6 +70,8 @@ CREDENTIALS_ONLY = ("docs/archive/", "requirements/")
 # Known findings in shared history, reviewed and accepted (see the file's header). --commits only, read
 # from the range's base.
 ACCEPTED = Path("devtools") / "checks" / "private-data-accepted.txt"
+# Fixtures that are meant to look like secrets (a test's fake token), read from HEAD or --accepted-from.
+FIXTURES = Path("devtools") / "checks" / "private-data-fixtures.txt"
 
 
 class GitFailed(Exception):
@@ -242,6 +251,34 @@ def accepted_text(root: Path = ROOT, base: str | None = None) -> str:
     return git("show", f"{base}:{ACCEPTED.as_posix()}", root=root)
 
 
+def fixture_rules(root: Path = ROOT, ref: str | None = None) -> list[tuple[str, str]]:
+    """
+    (path glob, kind) for each entry of the fixtures list, as `ref` (else HEAD) holds it. No list, or no commit
+    yet, allows nothing. Each line: `<path glob> | <kind> | <reason>`; one with no reason is refused, not skipped.
+    """
+    where = ref or "HEAD"
+    if not git("ls-tree", "--name-only", where, "--", FIXTURES.as_posix(), root=root, allowed=(0, 128)).strip():
+        return []
+    rules = []
+    for number, line in enumerate(git("show", f"{where}:{FIXTURES.as_posix()}", root=root).splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = [field.strip() for field in line.split("|")]
+        if len(fields) != 3 or not all(fields):
+            raise BadAcceptedList(f"{FIXTURES.as_posix()}:{number} is not `<path glob> | <kind> | <reason>`")
+        rules.append((fields[0], fields[1]))
+    return rules
+
+
+def is_fixture(rel: str, kind: str, rules: list[tuple[str, str]]) -> bool:
+    """A glob's `*` spans folders and `**/` may match none, as the guard reads a glob."""
+    import fnmatch
+    path = rel.lower()
+    return any(kind == allowed and (fnmatch.fnmatchcase(path, glob.lower())
+                                    or ("**/" in glob and fnmatch.fnmatchcase(path, glob.lower().replace("**/", ""))))
+               for glob, allowed in rules)
+
+
 def accepted_findings(root: Path = ROOT, base: str | None = None) -> set[tuple[str, str, int, str]]:
     """(full commit sha, file, line, kind) for every finding the accepted list holds — as `base` holds it,
     or the working tree's copy when no base is given.
@@ -268,17 +305,20 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     valid = ((len(argv) == 1 and argv[0] in ("--staged", "--tracked"))
+             or (len(argv) == 3 and argv[0] == "--tracked" and argv[1] == "--accepted-from" and argv[2])
              or (len(argv) == 2 and argv[0] == "--commits")
              or (len(argv) == 4 and argv[0] == "--commits" and argv[2] == "--accepted-from" and argv[3]))
     if not valid:
         print(__doc__.split("Usage", 1)[1].strip().split("\n\n")[0])
         return 2
     mode = argv[0]
-    problems, skipped = [], 0
+    problems, skipped, fixtures = [], 0, 0
     try:
         extra = identity_patterns(root) if mode == "--staged" else []
         # --commits: never the branch's own list — the one --accepted-from names, else the base's.
         source = (argv[3] if len(argv) == 4 else range_base(argv[1])) if mode == "--commits" else None
+        # The fixtures: as the same ref holds them (CI names the destination), else as HEAD does.
+        allowed = fixture_rules(root, source or (argv[2] if mode == "--tracked" and len(argv) == 3 else None))
         accepted = accepted_findings(root, source) if source is not None else set()
         lines = (staged_lines(root) if mode == "--staged" else
                  commit_lines(argv[1], root) if mode == "--commits" else tracked_lines(root))
@@ -289,6 +329,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
                 if sha and (sha, rel, number, kind) in accepted:
                     skipped += 1
                     continue
+                if is_fixture(rel, kind, allowed):
+                    fixtures += 1
+                    continue
                 problems.append(f"  {sha[:8] + ' ' if sha else ''}{rel}:{number}: {kind}")
     except GitFailed as failure:
         print(f"check-private-data: could not list what to scan — {failure}")
@@ -297,6 +340,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         print(f"check-private-data: could not read the accepted list — {failure}")
         return 1
     note = f" ({skipped} accepted finding(s) in shared history skipped: {ACCEPTED.as_posix()})" if skipped else ""
+    if fixtures:
+        note += f" ({fixtures} fixture finding(s) skipped: {FIXTURES.as_posix()})"
     if problems:
         print("Personal or secret data would reach the repository (the matched text is not shown):")
         print("\n".join(problems))

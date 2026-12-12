@@ -406,6 +406,60 @@ class PrivateDataTests(RepoTestCase):
         code, out = run_main(private_data.main, ["--tracked"], root=self.repo.root)
         self.assertEqual(code, 0, out)
 
+    # ---- fixtures: a test that must hold a fake token (Book v1.8 task 13)
+
+    FIXTURES = "devtools/checks/private-data-fixtures.txt"
+
+    def allow(self, entry: str, commit: bool = True) -> None:
+        self.repo.write(self.FIXTURES, "# fixtures\n" + entry + "\n")
+        if commit:
+            self.repo.commit("Allow a fixture")
+
+    def test_a_fixture_listed_in_the_committed_list_is_skipped_by_every_mode(self):
+        self.allow("tests/redaction/** | an AWS access key | the redaction tests feed it a made-up key")
+        self.repo.write("tests/redaction/test_redact.py", f'KEY = "{AWS_KEY}"\n')
+        for mode in (["--staged"], ["--tracked"]):
+            code, out = run_main(private_data.main, mode, root=self.repo.root)
+            self.assertEqual(code, 0, (mode, out))
+            self.assertIn("1 fixture finding(s) skipped", out)
+
+    def test_the_same_secret_elsewhere_or_of_another_kind_is_still_caught(self):
+        self.allow("tests/redaction/** | an AWS access key | the redaction tests feed it a made-up key")
+        self.repo.write("src/app.py", f'KEY = "{AWS_KEY}"\n')
+        code, out = run_main(private_data.main, ["--staged"], root=self.repo.root)
+        self.assertEqual(code, 1)
+        self.assertIn("src/app.py:1: an AWS access key", out)
+        # Built from parts: this file is scanned by the check it tests, and a whole home path would fail it.
+        home = "C:" + chr(92) + "Users" + chr(92) + "someone" + chr(92) + "project"
+        self.repo.write("tests/redaction/test_path.py", f'HOME = "{home}"\n')
+        code, out = run_main(private_data.main, ["--staged"], root=self.repo.root)
+        self.assertIn("tests/redaction/test_path.py:1: a path inside someone's home folder", out)
+
+    def test_a_change_cannot_allow_its_own_fake_token(self):
+        # The list is read as HEAD holds it: the entry in the working copy, not yet committed, allows nothing.
+        self.repo.write("readme.txt", "x\n")
+        self.repo.commit("First")
+        self.allow("tests/** | an AWS access key | made up", commit=False)
+        self.repo.write("tests/test_x.py", f'KEY = "{AWS_KEY}"\n')
+        code, out = run_main(private_data.main, ["--staged"], root=self.repo.root)
+        self.assertEqual(code, 1, out)
+
+    def test_ci_reads_the_list_the_destination_holds(self):
+        self.allow("tests/** | an AWS access key | made up")
+        self.repo.git("branch", "dest")
+        self.repo.git("rm", "-q", "--", self.FIXTURES)
+        self.repo.write("tests/test_x.py", f'KEY = "{AWS_KEY}"\n')
+        self.repo.commit("A branch that drops the list")
+        self.assertEqual(run_main(private_data.main, ["--tracked", "--accepted-from", "dest"], root=self.repo.root)[0], 0)
+        self.assertEqual(run_main(private_data.main, ["--tracked"], root=self.repo.root)[0], 1,
+                         "HEAD no longer holds the entry")
+
+    def test_an_entry_without_a_reason_is_refused_not_skipped(self):
+        self.allow("tests/** | an AWS access key |")
+        code, out = run_main(private_data.main, ["--tracked"], root=self.repo.root)
+        self.assertEqual(code, 1)
+        self.assertIn("could not read the accepted list", out)
+
     def test_a_clean_repository_passes(self):
         self.repo.write("readme.txt", "nothing to see\n")
         self.assertEqual(run_main(private_data.main, ["--staged"], root=self.repo.root)[0], 0)
@@ -1734,6 +1788,22 @@ class BookTests(RepoTestCase):
         self.assertEqual(code, 1)
         self.assertIn("names no paths", out)
 
+    def test_a_broken_link_in_the_archive_is_a_warning_not_a_failure(self):
+        # A section moved to docs/archive/ keeps its relative links: `../tests/x.md` there points at docs/tests/.
+        self.repo.write("docs/archive/questions-resolved.md",
+                        "# Resolved\n\n## Q1\n\nSee [the rules](../tests/CLAUDE.md) and [the plan](../plans/a.md).\n")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("Archive links (a warning, not a failure)", out)
+        self.assertIn("docs/archive/questions-resolved.md:5: links to ../tests/CLAUDE.md, which does not exist", out)
+        self.assertNotIn("a.md, which does not exist", out, "a link that resolves is not reported")
+
+    def test_an_archive_with_good_links_says_nothing(self):
+        self.repo.write("docs/archive/questions-resolved.md", "# Resolved\n\nSee [the plan](../plans/a.md#scope).\n")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Archive links", out)
+
     def test_a_clean_book_passes(self):
         code, out = self.check()
         self.assertEqual(code, 0, out)
@@ -2650,9 +2720,30 @@ class SkillsTests(unittest.TestCase):
         long = SKILL.format(name="beta", extra="x" * 1100)
         self.assertIn("the limit is 1,024", self.check(("beta", long))[0][0])
 
-    def test_a_skill_without_what_next_fails(self):
+    def test_a_skill_without_what_next_is_a_warning_for_a_project_that_did_not_ask_for_it(self):
+        # A project's own skill, written before the Book, is not refused for the Book's habit.
         text = SKILL.format(name="alpha", extra="").replace("## What next", "## Afterwards")
-        self.assertIn("no `## What next` section", self.check(("alpha", text))[0][0])
+        failures, warnings, _ = self.check(("alpha", text))
+        self.assertEqual(failures, [])
+        self.assertIn("no `## What next` section", warnings[0])
+        self.assertIn('what_next = "require"', warnings[0])
+
+    def test_a_project_can_require_it(self):
+        text = SKILL.format(name="alpha", extra="").replace("## What next", "## Afterwards")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.make(root, "alpha", text)
+            config = root / "devtools" / "factory" / "factory.toml"
+            config.parent.mkdir(parents=True)
+            config.write_text('[skills]\nwhat_next = "require"\n', encoding="utf-8")
+            failures, warnings, _ = check_skills.problems(root)
+        self.assertIn("no `## What next` section", failures[0])
+        self.assertEqual(warnings, [])
+
+    def test_what_claude_code_needs_stays_a_failure_for_a_project_skill(self):
+        # The frontmatter, the name and the description are what loads the skill; no setting turns them off.
+        failures, _, _ = self.check(("alpha", "# Alpha\n\nNo frontmatter.\n"))
+        self.assertIn("no frontmatter", failures[0])
 
     def test_over_the_listing_budget_warns_and_never_fails(self):
         many = [(f"s{i}", SKILL.format(name=f"s{i}", extra="y" * 990)) for i in range(11)]
@@ -2730,6 +2821,65 @@ class SelfTestRunnerTests(unittest.TestCase):
         code, output = self.run_runner({"test_a.py": skipping})
         self.assertEqual(code, 1, output)
         self.assertIn("skipped=1", output)
+
+
+class ProjectHookSteps(unittest.TestCase):
+    """A project's own pre-commit steps are a setting the Book's hook runs, not a replacement hook (Book v1.8)."""
+
+    def test_the_default_is_no_steps(self):
+        import tomllib
+        defaults = tomllib.loads((HERE.parent / "factory" / "book-defaults.toml").read_text(encoding="utf-8"))
+        self.assertEqual(defaults["hooks"]["pre_commit_extra"], [])
+
+    def test_the_hook_runs_them_after_the_books_checks_and_stops_on_a_failure(self):
+        hook = (HERE.parents[1] / ".githooks" / "pre-commit").read_text(encoding="utf-8")
+        self.assertIn("hooks.pre_commit_extra", hook)
+        self.assertLess(hook.index("run-checks.py"), hook.index("hooks.pre_commit_extra"))
+        self.assertIn("which does not exist", hook)
+        self.assertIn("failed.", hook)
+
+    def test_the_hook_regenerates_project_md_when_a_ledger_is_staged(self):
+        hook = (HERE.parents[1] / ".githooks" / "pre-commit").read_text(encoding="utf-8")
+        self.assertIn("git add -- docs/project.md", hook)
+        self.assertIn("open-questions", hook)
+        self.assertLess(hook.index("git add -- docs/project.md"), hook.index("run-checks.py"))
+
+
+class SelfTestsOnlyWhereToolingChanged(unittest.TestCase):
+    """The Book's self-tests test devtools/ and .githooks/: a branch that leaves both alone skips them (Book v1.8)."""
+
+    def test_they_run_only_when_the_branch_changes_the_tooling_or_on_full(self):
+        script = (HERE / "ci-local.sh").read_text(encoding="utf-8")
+        self.assertIn("tooling_changed=", script)
+        self.assertRegex(script, r"grep -qE '\^\(devtools\|\\\.githooks\)/'")
+        self.assertIn("Self-tests: not run - the branch changes nothing under devtools/ or .githooks/", script)
+        self.assertRegex(script, r'if \[ -n "\$full" \] \|\| \[ -z "\$carried" \]; then')
+
+    def test_a_branch_with_no_merge_base_runs_them_rather_than_guessing(self):
+        script = (HERE / "ci-local.sh").read_text(encoding="utf-8")
+        self.assertRegex(script, r'\[ -n "\$full" \] \|\| \[ -z "\$fork" \]')
+
+
+class SelfTestRunnerDefaultTests(unittest.TestCase):
+    """`run-self-tests.py` with no folder runs every `[commands] self_tests` folder (Book v1.8)."""
+
+    runner = load("run-self-tests")
+
+    def test_no_folder_runs_each_configured_one_and_fails_with_the_worst(self):
+        done = mock.Mock(returncode=0, stdout='["a", "b"]')
+        with mock.patch.object(self.runner.subprocess, "run", return_value=done), \
+                mock.patch.object(self.runner, "main", side_effect=[0, 1]) as main:
+            code = self.runner.run_configured(2)
+        self.assertEqual(code, 1)
+        self.assertEqual([call.args[0][0].replace("\\", "/").rsplit("/", 1)[-1] for call in main.call_args_list], ["a", "b"])
+
+    def test_no_folder_and_nothing_configured_is_an_error_not_a_pass(self):
+        for stdout, returncode in (("[]", 0), ("not json", 0), ("", 1)):
+            with self.subTest(stdout), mock.patch.object(self.runner.subprocess, "run",
+                                                         return_value=mock.Mock(returncode=returncode, stdout=stdout)):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(self.runner.run_configured(2), 2)
+                self.assertIn("names none", out.getvalue())
 
 
 class LocalCiCarryTests(unittest.TestCase):

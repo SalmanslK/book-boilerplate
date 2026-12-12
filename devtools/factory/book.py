@@ -67,7 +67,7 @@ CONFIG_RELATIVE = "devtools/factory/factory.toml"
 
 OK, MISSING, WRONG, TO_FILL, COULD_NOT, NA, CONFIRM = (
     "OK", "MISSING", "WRONG", "TO FILL", "COULD NOT CHECK", "N/A", "CONFIRM")
-CREATED, KEPT = "CREATED", "KEPT"
+CREATED, KEPT, UPDATED = "CREATED", "KEPT", "UPDATED"
 CHECK_SECONDS = 600
 SELF_TEST_SECONDS = 1200
 NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -75,7 +75,10 @@ NUMBER_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, 
 DEFECT_STATUSES = ("Open", "Mitigated", "Partial", "Blocked")
 # check-book.py TYPES: a 1.6 defect row's Type.
 DEFECT_TYPES = ("spec-divergence", "bug", "regression", "test-gap", "security", "data", "config-infra", "tooling-ci")
-QUESTION_STATUSES = ("OPEN", "ANSWERED", "SUPERSEDED")
+# The first word of a question's State line (`OPEN · POSTED`, `ANSWERED · THREAD ONLY`, `RESOLVED`); an older
+# Book wrote **Status:**, which is read the same way.
+QUESTION_STATUSES = ("OPEN", "ANSWERED", "RESOLVED", "SUPERSEDED")
+QUESTION_STATE = r"^\*\*(?:State|Status):\*\*\s*`?([A-Za-z]+)"
 PLAN_FIELDS = ("**Owner:**", "**FSD:**", "**Checked against:**", "**FE guide:**", "**Depends on:**")
 # project.md's phase-table columns, in order, and what heads an open question's recommendation:
 # the defaults for `[book] phase_columns`, `optional_phase_columns` and `recommendation_heading`.
@@ -196,6 +199,8 @@ def phase_columns(config: dict) -> tuple[list[str], list[str]]:
     """(required, optional) phase-table columns: `[book] phase_columns` less the optional ones, in order."""
     book = config.get("book") or {}
     optional = list(book.get("optional_phase_columns") or OPTIONAL_PHASE_COLUMNS)
+    if "optional_phase_columns" not in book and "fe-guides" not in installed_packs(config):
+        optional.append("FE guide")  # a column for guides the project has no pack to write
     columns = list(book.get("phase_columns") or PHASE_COLUMNS)
     return [c for c in columns if c not in optional], optional
 
@@ -536,13 +541,14 @@ def n10_ledgers(ctx: Context) -> list[Line]:
         problems = [f"no \"{h}\"" for h in ("### Which document wins", "## Resolved")
                     if not any(l.strip() == h for l in questions.splitlines())]
         blocks = [b for b in re.split(r"(?m)^#{3,4} ", questions)[1:] if re.match(r"Q\d+\b", b)]
-        statuses = [s for b in blocks for s in re.findall(r"^\*\*Status:\*\*\s*`?([A-Za-z]+)", b, re.M)]
+        statuses = [s for b in blocks for s in re.findall(QUESTION_STATE, b, re.M)]
         odd = sorted({s for s in statuses if s not in QUESTION_STATUSES})
         if odd:
-            problems.append(f"a question's Status outside {' · '.join(QUESTION_STATUSES)}: {sample(odd)}")
+            problems.append(f"a question's State outside {' · '.join(QUESTION_STATUSES)}: {sample(odd)}")
         heading = recommendation_heading(ctx.config)
         for block in blocks:
-            if re.search(r"^\*\*Status:\*\*\s*`?OPEN", block, re.M) and heading not in block:
+            state = re.search(QUESTION_STATE, block, re.M)
+            if state and state.group(1) == "OPEN" and heading not in block:
                 problems.append(f"open question without {heading.strip('*')} {block.splitlines()[0][:40]}")
         lines.append(Line(WRONG, name, "; ".join(problems), "N10") if problems else Line(OK, name, "", "N10"))
     defects = ctx.text("docs/defects.md")
@@ -683,6 +689,8 @@ def n13_requirements(ctx: Context) -> list[Line]:
     fsd = next((l for l in links.splitlines() if l.startswith(label)), None)
     if fsd is None:
         lines.append(Line(MISSING, "the FSD link", f"no LINKS line starting with {label!r}", "N13"))
+    elif no_fsd(ctx):
+        lines.append(Line(NA, "the FSD link", "the project has no FSD", "N13"))
     elif fsd_delivered_as_file(ctx):
         lines.append(Line(NA, "the FSD link", "delivered as a file: no live source", "N13"))
     elif "<link>" in fsd or FILL.search(fsd):
@@ -692,7 +700,7 @@ def n13_requirements(ctx: Context) -> list[Line]:
     else:
         lines.append(Line(OK, "the FSD link", "", "N13"))
     placeholders = [l.split(":")[0] for l in links.splitlines() if "<link>" in l and not l.startswith(label)]
-    if placeholders:
+    if placeholders and not no_fsd(ctx):
         lines.append(Line(TO_FILL, "live links not recorded", sample(placeholders, 4), "N13"))
     return lines
 
@@ -767,7 +775,7 @@ def n15_factory_config(ctx: Context) -> list[Line]:
         problems.append("[guard] ask and ask_except differ from [ai_files] paths and except")
     owners = [o for o in ai.get("owners", []) if isinstance(o, dict) and o.get("account_id")
               and not FILL.search(str(o.get("account_id")))]
-    if not owners and on_bitbucket(ctx) is not False and not on_github(ctx):
+    if not owners and not ai.get("solo") and on_bitbucket(ctx) is not False and not on_github(ctx):
         fill.append("[ai_files] owners (each owner runs `book pr whoami`)")
     notes = (ctx.config.get("deploy") or {}).get("notes") or {}
     if notes:
@@ -780,7 +788,7 @@ def n15_factory_config(ctx: Context) -> list[Line]:
     # Book D108: the register (one file per module) is the record from 1.6; an older Book's matrix still counts.
     register = ctx.root / "docs" / "requirements"
     recorded = register.is_dir() and any(register.glob("*.md"))
-    if trace and not recorded and not (ctx.root / trace).is_file():
+    if trace and not recorded and not no_fsd(ctx) and not (ctx.root / trace).is_file():
         fill.append(f"docs/requirements/<module>.md, or {trace} in a Book before 1.6 (written by /book:fact-check)")
     book_table = ctx.config.get("book") or {}
     unmerged = book_table.get(PENDING_MERGE) or []
@@ -962,7 +970,8 @@ def n18_private_settings(ctx: Context) -> list[Line]:
     if ctx.private.get("file") == "invalid":
         return [Line(WRONG, name, "the private settings file is not valid TOML")]
     if ctx.private.get("file") != "present" and fsd_delivered_as_file(ctx):
-        return [Line(NA, name, "no live source needs a credential (the FSD was delivered as a file)")]
+        return [Line(NA, name, "no live source needs a credential ("
+                     + ("the project has no FSD" if no_fsd(ctx) else "the FSD was delivered as a file") + ")")]
     if ctx.private.get("file") != "present":
         return [Line(TO_FILL, name, "no private settings file yet (a person writes their own; see devtools/README.md)")]
     keys = ctx.private.get("keys", {})
@@ -1279,6 +1288,161 @@ def pack_rows(manifest: dict, packs: list[str], pairs: list[tuple[str, str]]) ->
     }
 
 
+# architecture.md's sections: the dotnet pack's rules link to these numbered headings, so only a dotnet Book gets them.
+ARCHITECTURE_DOTNET = """## 1. Overview
+
+<!-- FILL: the layers and what each may depend on. -->
+
+## 2. Where classes live
+
+<!-- FILL -->
+
+## 6. Database
+
+<!-- FILL -->
+
+## 7. CQRS and the dispatcher
+
+<!-- FILL -->
+
+## 8. Auditing
+
+<!-- FILL -->
+
+## 9. Errors and results
+
+<!-- FILL -->
+
+## 10. Cross-cutting decisions
+
+<!-- FILL -->
+
+### External side effects (email and HTTP)
+
+<!-- FILL -->
+
+### LINQ method syntax and correlated subqueries
+
+<!-- FILL -->
+
+### When to take a library, and when not to
+
+<!-- FILL -->
+
+## 11. Testing
+
+<!-- FILL -->
+
+## 12. Adding a new feature
+
+<!-- FILL -->
+
+## 13. Naming
+
+<!-- FILL -->
+
+## 14. What not to build
+
+<!-- FILL -->"""
+
+ARCHITECTURE_NEUTRAL = """## 1. Overview
+
+<!-- FILL: the parts of the system and what each may depend on. -->
+
+## 2. Where code lives
+
+<!-- FILL: the folder layout, and what goes in each folder. -->
+
+## 3. Errors and results
+
+<!-- FILL: how a failure is reported and handled. -->
+
+## 4. Cross-cutting decisions
+
+<!-- FILL: logging, configuration, time, and when to take a library rather than write one. -->
+
+## 5. Testing
+
+<!-- FILL: what is tested how, and where the tests live. -->
+
+## 6. Adding a new feature
+
+<!-- FILL: the steps, from plan to merge. -->
+
+## 7. Naming
+
+<!-- FILL -->
+
+## 8. What not to build
+
+<!-- FILL -->"""
+
+REQUIREMENTS_CLIENT = """- **The FSD wins every conflict**: [the Book's rule](../.claude/book/rules.md#features).
+- **The FSD and the QA artifacts are live Google documents; our copies
+  are snapshots.** They move without notice, and the BA answers in the FSD Doc's
+  comment threads. A question that looks unanswered may have been answered since the
+  last snapshot — run `/book:check-sources`.
+- **Permissions** come from <!-- FILL: the FSD, or the permissions matrix read from its CSV export - and the plan that holds the catalogue -->.
+- **QA artifacts are not requirements.** A rule found there is a question until the
+  FSD confirms it."""
+
+REQUIREMENTS_NO_FSD = """- **There is no FSD.** What the owner decides, and what the code does, are the requirements: a decision goes in
+  `open-questions.md` (*Resolved*) or the feature's plan, and the owner answers a question there, in writing.
+  `requirements/` holds whatever documents the project does have, as snapshots that are never edited."""
+
+# The requirements index's other live sources. A project with no FSD has no client, so it starts with none of them;
+# it adds a line under LINKS, and an entry under the right heading below, for each source it does have.
+OTHER_LINKS = """Permissions matrix: <link>
+Product Q&A document: <link>
+QA artifacts folder: <link>
+FE integration bugs sheet: <link>
+Release plan sheet: <link>
+Wireframes / design board: <link>
+Client documents folder: <link>
+
+(Delete the lines the project does not have. Add one line per live source.)"""
+OTHER_LINKS_NONE = "(No other live source yet. Add one line per source the project has, and its folder under the right heading below.)"
+
+# The skeleton's Jira section: with `jira_site = "none"` it is the answer, with no slot left to fill.
+JIRA_NONE = "No tracker: work is not tied to a ticket key. A `fix/` branch names its defect id (`fix/D12-short-slug`)."
+JIRA_TRACKED = ("Jira-tracked work carries the key `{key}`: `fix/{key}-310-short-slug`.\n\n"
+                "<!-- FILL: or \"No tracker\" in place of this section. -->")
+
+
+# What a project with no FSD, no client and no pack of a kind does not need written for it. Each is a text the
+# skeletons hold literally, so a skeleton read raw (by an upgrade) still reads as the client form.
+NO_FSD_REPLACEMENTS = (
+    ("| The FSD | `requirements/fsd/` | <!-- FILL: the first snapshot filed as V1 --> |",
+     "| The specification | none: the owner's written answers (`open-questions.md`) and the plans are the requirements | nothing to file |"),
+    ("| The FSD against any other document | The FSD |",
+     "| The owner's written answer against any other document | The answer |"),
+    ("The BA has answered in the thread; the FSD text does not say it yet. The code follows the answer.",
+     "The owner has answered, but the plan or rule that holds the answer does not say it yet. The code follows the answer."),
+)
+# Rows of the AI guide's skill table that need an FSD, and the packs' rows.
+FSD_SKILLS = ("check-sources", "fact-check", "check-permissions", "sync-sources", "sync-threads", "outline-api")
+PACK_SKILLS = {"fe-guides": ("check-guides", "publish-guides"), "deploy": ("deploy",)}
+QUERY_SLOT = "- <!-- FILL: how a test counts queries in this stack, and the test to copy. -->"
+QUERY_NONE = "- No test counts queries yet: this stack has none to copy. Add one with the first data-access feature."
+
+
+def neutral_for(text: str, params: dict) -> str:
+    no_fsd = str(params["fsd_link"]).strip().lower() == "none"
+    if no_fsd:
+        text = text.replace(OTHER_LINKS, OTHER_LINKS_NONE)  # no client: none of its sources to fill
+        for old, new in NO_FSD_REPLACEMENTS:
+            text = text.replace(old, new)
+    if params.get("stack") == "none":
+        text = text.replace(QUERY_SLOT, QUERY_NONE)
+    if "| Skill |" in text or "`/book:check-sources`" in text:
+        packs = params.get("packs") or []
+        gone = [skill for pack, skills in PACK_SKILLS.items() if pack not in packs for skill in skills]
+        gone += list(FSD_SKILLS) if no_fsd else []
+        text = "\n".join(line for line in text.split("\n")
+                         if not any(line.startswith(f"| `/book:{skill}`") for skill in gone))
+    return text
+
+
 def fill_skeleton(text: str, params: dict) -> str:
     owners = params.get("owners") or []
     owners_toml = ",\n".join(f'    {{ name = "{o.get("name", "")}", account_id = "{o.get("account_id", "")}" }}'
@@ -1293,6 +1457,16 @@ def fill_skeleton(text: str, params: dict) -> str:
         # "none": the project keeps no Jira, so no slot is left to fill (Book D138); "" still means "not yet".
         "jira_site": "" if no_tracker else params["jira_site"] or "<!-- FILL: Jira site, or remove [jira] -->",
         "jira_key": "" if no_tracker else params["jira_key"] or "<!-- FILL: Jira project key -->",
+        # Migrations exist only with the dotnet pack: elsewhere a glob for them would silently protect nothing.
+        "guard_paths": (f'applied = ["src/{params["name"]}.Persistence/Migrations/*.cs"]\n'
+                        f'never_by_hand = ["src/{params["name"]}.Persistence/Migrations/*ModelSnapshot.cs"]'
+                        if params.get("stack") == "dotnet" else
+                        "# applied / never_by_hand: files that are never changed once on the base branch (a stack's migrations, say)."),
+        "requirements_rules": REQUIREMENTS_NO_FSD if str(params["fsd_link"]).strip().lower() == "none" else REQUIREMENTS_CLIENT,
+        "architecture_sections": ARCHITECTURE_DOTNET if params.get("stack") == "dotnet" else ARCHITECTURE_NEUTRAL,
+        "skip_skeletons": '["docs/qa-artifact-test-suite.md"]' if str(params["fsd_link"]).strip().lower() == "none" else "[]",
+        "jira_section": JIRA_NONE if no_tracker else JIRA_TRACKED.format(
+            key=params["jira_key"] or "<!-- FILL: Jira project key -->"),
         "fsd_label": params["fsd_label"] or "FSD",
         "fsd_link": NO_FSD if str(params["fsd_link"]).strip().lower() == "none" else params["fsd_link"] or "<link>",
         "local_ci_required": "false" if params["ci_live"] else "true",
@@ -1306,6 +1480,7 @@ def fill_skeleton(text: str, params: dict) -> str:
         "pack_imports": params.get("pack_imports") or "",
         "instruction_count": params.get("instruction_count") or "Two",
     }
+    text = neutral_for(text, params)
     return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), text)
 
 
@@ -1398,6 +1573,27 @@ def settings_proposal(existing: Path, book_settings: bytes) -> Line:
                                             "added: read it, move it over .claude/settings.json, and delete it")
 
 
+GITIGNORE_BEGIN = "# >>> The Book's ignore rules (book init; leave these lines as they are, add your own outside them)"
+GITIGNORE_END = "# <<< The Book's ignore rules"
+
+
+def merge_gitignore(dest: Path, book_rules: str) -> Line:
+    """
+    An existing `.gitignore` keeps every line it has; the Book's rules (the guard's log, local settings, `.env*`,
+    `__pycache__/`, the requirements backups) go in after them between two marker lines, once. A project that
+    already carries the block keeps it: `book verify` reports a rule it lacks.
+    """
+    text = dest.read_bytes().decode("utf-8")  # as written: read_text would hide a CRLF
+    if GITIGNORE_BEGIN in text:
+        return Line(KEPT, ".gitignore", "the Book's block is there")
+    body = "\n".join(line for line in book_rules.splitlines() if not line.startswith("# The Book's block")).strip("\n")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    block = newline.join(["", GITIGNORE_BEGIN, *body.splitlines(), GITIGNORE_END, ""])
+    with open(dest, "a", encoding="utf-8", newline="") as handle:
+        handle.write(("" if text.endswith(("\n", "\r\n")) or not text else newline) + block)
+    return Line(UPDATED, ".gitignore", "the Book's ignore rules added after the project's own")
+
+
 def init(target: Path, params: dict, manifest: dict, template_root: Path, run: Runner = real_runner) -> tuple[str, bool]:
     if not (target / ".git").exists():
         raise BookError(f"{target} is not a git repository: run `git init` (or clone it) first.")
@@ -1411,6 +1607,11 @@ def init(target: Path, params: dict, manifest: dict, template_root: Path, run: R
             lines.append(Line(KEPT, dest_rel))
             if dest_rel == ".claude/settings.json" and source.is_file():
                 lines.append(settings_proposal(dest, rendered(rel, source, template_root, manifest, pairs)))
+            if dest_rel == ".githooks/pre-commit":
+                lines.append(Line(CONFIRM, "the project's own pre-commit hook is kept, so the Book's checks do not run",
+                                  "move its steps into scripts listed under `[hooks] pre_commit_extra` in factory.toml "
+                                  "(the Book's hook runs them after its own checks), then take the Book's hook: "
+                                  "`book upgrade --apply`, or copy it from the template"))
             continue
         if not source.is_file():
             lines.append(Line(MISSING, dest_rel, f"the template has no {rel}"))
@@ -1424,9 +1625,17 @@ def init(target: Path, params: dict, manifest: dict, template_root: Path, run: R
     # factory.toml's book_version: the template version this Book came from (`book upgrade` reads it).
     values = dict(params, book_version=str(manifest.get("version") or ""),
                   **pack_rows(manifest, packs, pairs))
+    declined = {"docs/qa-artifact-test-suite.md"} if str(params["fsd_link"]).strip().lower() == "none" else set()
     for dest_rel, skeleton in skeletons.items():
         dest_rel = renamed(dest_rel, pairs)
         dest = target / dest_rel
+        if dest_rel in declined:
+            lines.append(Line(NA, dest_rel, "no FSD, so no QA team's suite (`[book] skip_skeletons`)"))
+            continue
+        if dest.exists() and dest_rel == ".gitignore":
+            lines.append(merge_gitignore(dest, fill_skeleton((template_root / SKELETONS_DIR / skeleton).read_text(
+                encoding="utf-8"), values)))
+            continue
         if dest.exists():
             lines.append(Line(KEPT, dest_rel))
             continue
@@ -1455,7 +1664,7 @@ def init(target: Path, params: dict, manifest: dict, template_root: Path, run: R
     # What the Book wrote, so check-book can tell when a project changes a file the next upgrade replaces.
     if write_lock(target, owned_files(template_root, manifest, params, packs)):
         lines.append(Line(CREATED, book_config.LOCK))
-    made_paths = [l.element for l in lines if l.status == CREATED]  # a created line names only its path
+    made_paths = [l.element for l in lines if l.status in (CREATED, UPDATED)]  # each names only its path
     if made_paths:
         code, out = run(["git", "add", "--", *made_paths], target, 120)
         if code == 0:
@@ -1469,6 +1678,12 @@ def init(target: Path, params: dict, manifest: dict, template_root: Path, run: R
         # The template's executable files, the packs' included (a pack's hook or script as much as a core one).
         executable = executable_in_template(template_root, manifest, params, packs, run)
         executable = [p for p in made_paths if p in executable or p.endswith(".sh")]
+        # A git hook that cannot run is no hook: with `core.fileMode=false` (Windows) git records every new file as
+        # 100644, and a hook the project already had (KEPT) was never in the template's list. So every hook in
+        # `.githooks/` that git knows is made executable, whoever wrote it.
+        hooks = sorted(p.relative_to(target).as_posix() for p in (target / ".githooks").glob("*") if p.is_file())
+        known = set(run(["git", "ls-files", "--", *hooks], target, 120)[1].splitlines()) if hooks else set()
+        executable = list(dict.fromkeys(executable + [h for h in hooks if h in known]))
         if code == 0 and executable:
             done, _ = run(["git", "update-index", "--chmod=+x", "--", *executable], target, 120)
             lines.append(Line(OK if done == 0 else WRONG, f"executable bit on {len(executable)} files"))
@@ -1491,7 +1706,9 @@ def init(target: Path, params: dict, manifest: dict, template_root: Path, run: R
                           "" if code == 0 else (out.splitlines() or [""])[-1][:160]))
     made = sum(l.status == CREATED for l in lines)
     kept = sum(l.status == KEPT for l in lines)
-    head = f"book init - template {manifest.get('version', 'none')} - {made} created, {kept} kept"
+    updated = sum(l.status == UPDATED for l in lines)
+    head = (f"book init - template {manifest.get('version', 'none')} - {made} created, {kept} kept"
+            + (f", {updated} updated" if updated else ""))
     return "\n".join([head, *(f"{l.status:<8} {l.element}" + (f" - {l.detail}" if l.detail else "") for l in lines)]), True
 
 

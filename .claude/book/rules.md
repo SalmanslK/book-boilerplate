@@ -136,7 +136,7 @@ pre-commit and CI]*.
 - **Test what the change can break, not everything**: the fast suites and the touched module's tests before a
   commit, the full suite when the change is cross-cutting; `book impact` picks the local run's tier (how:
   `tests/CLAUDE.md`).
-- **While CI is suspended, run `sh devtools/checks/ci-local.sh` on the commit before opening a pull request**
+- **While CI is not live (`[local_ci] required`), run `sh devtools/checks/ci-local.sh` on the commit before opening a pull request**
   and paste the *Local CI* section it prints into the description *[enforced: `book pr open`, local CI]*. It
   runs as deep as the change reaches ([the local run](../../devtools/README.md)).
 - **Report what ran** — the filter, and the executed, passed and skipped counts. A filter that matches nothing
@@ -161,9 +161,9 @@ pre-commit and CI]*.
 - **The agent opens a pull request only when the person asks**, from a pushed work branch, with `book pr open`
   — in the person's name, never into a protected branch but the base branch.
 - **A pull request merges only with one approval from someone other than its author and a passing build**
-  (while CI is suspended, its *Local CI* section): never merge past either warning.
+  (while CI is not live, its *Local CI* section): never merge past either warning. A project of one person sets `[ai_files] solo = true`: no second reviewer is asked for.
 - **A PR description has a summary, a test plan and an Effort line**; a Jira issue's PR also has *Dev testing &
-  notes for FE/QA*, and while CI is suspended a *Local CI* section — `/book:ship` drafts them *[enforced: `book
+  notes for FE/QA*, and while CI is not live a *Local CI* section — `/book:ship` drafts them *[enforced: `book
   pr open` checks the description before it opens the PR; `book pr-check` reads it back]*.
 - Commit messages are imperative, with no AI or tooling attribution and no trailer lines *[enforced, for
   attribution and trailers — not the mood: `commit-msg` hook]*.

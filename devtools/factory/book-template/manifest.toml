@@ -7,7 +7,7 @@
 # Bump `version` (semver, the same as factory.toml's book_version) with any change here, in
 # skeletons/ or in packs/; a copied Book carries the version it came from.
 
-version = "1.7.25"
+version = "1.7.26"
 
 # The guard hook's matcher must cover every tool it judges (N2).
 guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Read",
@@ -25,7 +25,7 @@ plugin = "book@book-plugins"
 # book:reviewer is the one agent the AI guide names (1.0.9).
 plugin_min = "1.0.9"
 # The plugin release this Book release pins in .claude/settings.json: verify names an older pin (Book D141).
-plugin_pin = "1.0.26"
+plugin_pin = "1.0.27"
 skills = []
 
 # P folders: kept in git even when empty (N19), created with a .gitkeep by init.
@@ -87,7 +87,7 @@ book = [
 "docs/open-questions.md" = "open-questions.md.tmpl"
 "docs/defects.md" = "defects.md.tmpl"
 "docs/qa-artifact-test-suite.md" = "owned.md.tmpl"
-"docs/archive/defects-closed.md" = "archive.md.tmpl"
+"docs/archive/defects-closed.md" = "archive-defects.md.tmpl"
 "docs/archive/questions-resolved.md" = "archive.md.tmpl"
 "docs/archive/project-history.md" = "archive.md.tmpl"
 "docs/archive/requirements-history.md" = "archive.md.tmpl"
@@ -100,6 +100,7 @@ book = [
 "devtools/README.md" = "devtools-README.md.tmpl"
 "devtools/factory/factory.toml" = "factory.toml.tmpl"
 "devtools/checks/private-data-accepted.txt" = "private-data-accepted.txt.tmpl"
+"devtools/checks/private-data-fixtures.txt" = "private-data-fixtures.txt.tmpl"
 
 # The packs. Each one's files are packs/<pack>/<target path>; `skeletons` and `folders` as above.
 # `factory-append.toml` in a pack is appended to factory.toml when init created it: only what is the project's

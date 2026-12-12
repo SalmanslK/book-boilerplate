@@ -492,7 +492,7 @@ def description_problems(pull_request: dict, local_ci_required: bool = False, ji
                          ai_files: list[str] | None = None) -> list[str]:
     """
     CLAUDE.md: a summary, a test plan and an Effort line; a Jira-tracked PR also Dev testing & notes for
-    FE/QA; while CI is suspended, a Local CI section for the head commit; and when the PR changes files that
+    FE/QA; while CI is not live, a Local CI section for the head commit; and when the PR changes files that
     steer the AI (`ai_files`, worked out by the caller), an *AI files* line naming them, so the owner's
     approval is asked for before the merge, not found after it (CLAUDE.md, Git). `jira_project` is the
     [jira] project key in factory.toml; without one no PR counts as Jira-tracked.

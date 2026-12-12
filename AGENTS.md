@@ -5,8 +5,8 @@ This repository's authoritative assistant rules live in [`CLAUDE.md`](CLAUDE.md)
 **Follow `CLAUDE.md` for every session** — layout, git and branch rules, docs ownership, security and
 testing. Feature state is not in `CLAUDE.md`; it lives in [`docs/project.md`](docs/project.md).
 If this file and `CLAUDE.md` disagree, `CLAUDE.md` wins. `docs/` and `tests/` each have their own
-`CLAUDE.md` with that folder's rules. A stack pack adds more: the dotnet pack's `src/`,
-`src/Boilerplate.API/` and `src/Boilerplate.Persistence/`. `.cursor/rules/` points Cursor at them by glob.
+`CLAUDE.md` with that folder's rules. A stack pack adds more (only when its pack is installed: the dotnet
+pack's `src/`, `src/Boilerplate.API/` and `src/Boilerplate.Persistence/`). `.cursor/rules/` points Cursor at them by glob.
 
 ## Skills and agents
 

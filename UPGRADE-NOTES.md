@@ -4,6 +4,30 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.26** (book plugin v1.0.27): fixes found installing the Book in six brownfield projects. `book init` merges the
+Book's ignore rules into an existing `.gitignore` between two marker lines, makes every hook in `.githooks/` executable
+(a project that sets `core.fileMode=false` too), and writes neutral documents with no .NET, FSD, tracker or QA-suite
+placeholder text when the project has none (`fsd_link = "none"`, `jira_site = "none"`, stack `none`): `architecture.md`,
+`docs/CLAUDE.md`, the requirements index, `project.md`, `open-questions.md`, the AI guide, `tests/CLAUDE.md`. Migration
+globs under `[guard]` are written only with the dotnet pack. New settings: `[ai_files] solo = true` (a project of one
+person: no second reviewer is asked for), `[hooks] pre_commit_extra = [...]` (a project's own pre-commit steps, run after
+the Book's: a project with its own `.githooks/pre-commit` moves its steps there and takes the Book's hook), `[skills]
+what_next = "require"` (without it a project's own skill with no `## What next` is a warning), and the file
+`devtools/checks/private-data-fixtures.txt` (a fake token a test must hold: `<path glob> | <kind> | <reason>`, read as the
+commit holds it). Fixed: the `factory.toml` header no longer holds a literal FILL marker (verify's N20 never cleared); N10
+reads `**State:**`; the question ledger accepts `n/a (no FSD)` for **In FSD text**; `gen-task-rollup.py` writes LF; only
+`defects-closed.md` starts with `## Fixed`; rules and messages say "while CI is not live", and `devtools/README.md` has
+*Turning CI on*; the github pack adds `check-workflow.py` (a time limit on every job, no bare push trigger); the
+pre-commit hook regenerates `docs/project.md`'s counts when a ledger is staged; `check-book.py` warns on a broken link in
+the archive; `ci-local.sh` runs the Book's self-tests only when the branch changes `devtools/` or `.githooks/` (or on
+`--full`); `run-self-tests.py` with no folder runs every `[commands] self_tests` folder. A 1.7 project upgrades with
+`book upgrade --apply`, then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.27` by hand.
+- A project with its own `.githooks/pre-commit` (declined or `CHANGED`): move its steps into scripts, list them under
+  `[hooks] pre_commit_extra`, and take the Book's hook.
+- A project of one person sets `[ai_files] solo = true`.
+- A project that keeps fake tokens in tests lists them in `devtools/checks/private-data-fixtures.txt` (the file is new).
+
 **1.7.25** (book plugin v1.0.26): `book pr` (show, comments, open, describe, comment, post, resolve, whoami)
 and `book pr-check` work on GitHub as on Bitbucket: the host is read from `origin` (or Actions' `GITHUB_REPOSITORY`),
 and the token is read inside the tool, as before (`GITHUB_TOKEN` in CI; a person's own stored credential for

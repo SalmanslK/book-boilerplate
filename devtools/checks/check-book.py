@@ -44,7 +44,7 @@ It also reports — without failing — the documents over the size the audit fl
 seen before it hurts. A passing check is not proof the book is well organised; it proves only
 these ten things.
 
-Not checked, on purpose: docs/archive/ (written once, never maintained), requirements/ (the
+Not checked, on purpose: docs/archive/ (written once, never maintained; its links are only warned about), requirements/ (the
 client's documents) and devtools/factory/book-template/ (the template's files, live only once
 `book init` copies them into a Book) — except that rule 5 reads the two archived ledgers.
 
@@ -106,6 +106,13 @@ def tracked_markdown(root: Path = ROOT) -> list[str]:
     out = subprocess.run(["git", "-c", "core.quotePath=false", "ls-files", "-z", "--", "*.md"], cwd=root,
                          capture_output=True, text=True, encoding="utf-8", check=True).stdout
     return [path for path in out.split("\0") if path and not path.startswith(NOT_LIVE) and (root / path).is_file()]
+
+
+def archived_markdown(root: Path = ROOT) -> list[str]:
+    """The tracked files under docs/archive/: written once, so a link in one is a warning, never a failure."""
+    out = subprocess.run(["git", "-c", "core.quotePath=false", "ls-files", "-z", "--", "docs/archive/*.md"], cwd=root,
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return [path for path in out.split("\0") if path and (root / path).is_file()]
 
 
 def unfenced_lines(text: str):
@@ -485,6 +492,7 @@ STATES = (NOT_POSTED, POSTED, THREAD_ONLY, RESOLVED)
 STATE_LINE = re.compile(r"^\*\*State:\*\*\s*(.*)$")
 STATE_FIELD = re.compile(r"\*\*([A-Z][\w ]*?):\*\*\s*(.*?)(?=\s*·\s*\*\*[A-Z][\w ]*?:\*\*|$)")
 QUESTIONS_ANSWERED = "Answered, waiting for the FSD text"
+# `n/a (no FSD)` is the one answer for a project with no FSD: set, and not a position in a document.
 NOT_SET = {"", "—", "-", "not yet"}
 
 
@@ -601,6 +609,10 @@ def main(root: Path = ROOT) -> int:
             print(f"{title}: {len(problems)} problem(s)")
             for problem in problems:
                 print(f"  {problem}")
+    # A section moved into the archive keeps its relative links, which then resolve from docs/archive/ and not from
+    # docs/: `../tests/CLAUDE.md` would point at docs/tests/. The archive is not maintained, so this only warns.
+    for warning in link_problems(archived_markdown(root), root):
+        print(f"Archive links (a warning, not a failure): {warning}")
     for warning in questions[1] + states[1]:
         print(f"Questions (a warning, not a failure): {warning}")
     for warning in ledger[1]:

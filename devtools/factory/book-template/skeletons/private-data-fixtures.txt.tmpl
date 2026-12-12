@@ -1,0 +1,10 @@
+# Fixtures check-private-data.py skips: a test that must hold a fake token or a made-up home path, which would
+# otherwise fail --staged and --tracked.
+#
+# Each entry: <path glob> | <kind, as the check prints it> | <reason>
+#   tests/redaction/** | a GitHub token | the redaction tests feed it a made-up token
+#
+# Read as HEAD (or CI's --accepted-from <ref>) holds it, never the working copy: a change cannot allow its own
+# fake token, so an entry takes effect after the commit that adds it. devtools/checks/ steers the AI, so an
+# AI-file owner reviews every change here ([ai_files] in devtools/factory/factory.toml). A real credential is never
+# a fixture: rotate it. The glob is narrow (one folder, not the repository) and the kind is exact.

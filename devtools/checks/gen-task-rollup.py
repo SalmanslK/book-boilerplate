@@ -607,11 +607,11 @@ def main(argv: list[str] | None = None, plans: Path = PLANS, project: Path = PRO
         return 1
     for path, lines in plan_lines.items():
         original = path.read_text(encoding="utf-8")
-        path.write_text("\n".join(lines) + ("\n" if original.endswith("\n") else ""), encoding="utf-8")
+        path.write_text("\n".join(lines) + ("\n" if original.endswith("\n") else ""), encoding="utf-8", newline="\n")
     for change in changes:
         print(f"gen-task-rollup: {change}")
     if updated != text:
-        project.write_text(updated, encoding="utf-8")
+        project.write_text(updated, encoding="utf-8", newline="\n")
         print("gen-task-rollup: docs/project.md updated")
     return 0
 

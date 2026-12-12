@@ -4,7 +4,7 @@
 # the checks, the hooks, the local CI, the plugin's skills) merges this file over them: a table merges per
 # key, a list set here replaces the default (`[extend.<table>] <key> = [...]` adds to it instead), and a
 # [[code_rules]] entry changes the rule with its id. `python devtools/book.py config <key>` prints the merged
-# value. A person confirms every change to this file. Written by `book init`; every <!-- FILL --> is an answer
+# value. A person confirms every change to this file. Written by `book init`; every FILL marker is an answer
 # still to give.
 
 # The Book template version this repository's template-owned files came from. `book upgrade`
@@ -26,10 +26,11 @@ env_prefix = "{{env_prefix}}"
 # The stack and packs `book init` installed: verify, upgrade, the pack checks and the defaults layers read them.
 stack = "{{stack}}"
 packs = [{{packs}}]
+# Documents the Book would write and this project keeps none of (`book verify` does not require them).
+skip_skeletons = {{skip_skeletons}}
 
 [guard]
-applied = ["src/{{name}}.Persistence/Migrations/*.cs"]
-never_by_hand = ["src/{{name}}.Persistence/Migrations/*ModelSnapshot.cs"]
+{{guard_paths}}
 
 # The dotnet pack's API contracts generator (gen-api-contracts.py) reads the project's own conventions
 # here; every key is optional and none is set by default. Uncomment what the project uses:

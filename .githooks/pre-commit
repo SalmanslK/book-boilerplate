@@ -37,6 +37,18 @@ for py in python3 python "py -3"; do
         if [ -f "$checks/gen-database-erd.py" ] && printf '%s\n' "$staged" | grep -qE '^(src/[^/]*\.Persistence/|docs/database-erd\.md|devtools/checks/gen-database-erd)'; then
             $py "$checks/gen-database-erd.py" --check
         fi
+        # docs/project.md's counts of open questions and defects follow the two ledgers, so resolving one makes the
+        # table stale. When this commit stages a ledger or its archive and project.md has no edits of its own
+        # waiting, regenerate the tables and stage that one file. Anything else is left for gen-task-rollup.py
+        # --check below, which says how to regenerate.
+        if [ -f "$checks/gen-task-rollup.py" ] && printf '%s\n' "$staged" \
+                | grep -qE '^docs/(open-questions\.md|defects\.md|archive/(questions-resolved|defects-closed)\.md)$' \
+                && git diff --quiet -- docs/project.md; then
+            if $py "$checks/gen-task-rollup.py" >/dev/null 2>&1 && ! git diff --quiet -- docs/project.md; then
+                git add -- docs/project.md
+                echo "pre-commit: regenerated the counts in docs/project.md and staged it." >&2
+            fi
+        fi
         # The Book's checks, in one Python process (run-checks.py; starting Python once per check cost seconds
         # on Windows), stopping at the first that fails:
         # - check-book.py: links resolve, every document has an owner, history in the archive, each D and Q id
@@ -69,11 +81,28 @@ for py in python3 python "py -3"; do
         if [ -f "$checks/check-pipeline.py" ]; then
             $py "$checks/check-pipeline.py"
         fi
+        # The github pack: every workflow job has a time limit, and none runs on every push.
+        if [ -f "$checks/check-workflow.py" ]; then
+            $py "$checks/check-workflow.py"
+        fi
         # The files that steer the AI this commit changes, the guard's own named apart: the guard asks
         # only about a write it sees, and a script or `git apply` writes unseen. A note, never a
         # refusal - the owner's approval on the pull request is the gate (`book ai-files`).
         $py "$root/devtools/book.py" ai-files --staged \
             || echo "pre-commit: could not list the files that steer the AI this commit changes (book ai-files --staged failed); look at the diff yourself." >&2
+        # The project's own steps ([hooks] pre_commit_extra): after the Book's, and a failure stops the commit.
+        extras="$($py "$root/devtools/book.py" config --json hooks.pre_commit_extra 2>/dev/null \
+            | $py -c 'import json, sys; print("\n".join(json.load(sys.stdin)))' 2>/dev/null | tr -d '\r')"
+        if [ -n "$extras" ]; then
+            printf '%s\n' "$extras" | while IFS= read -r extra; do
+                [ -n "$extra" ] || continue
+                if [ ! -f "$root/$extra" ]; then
+                    echo "pre-commit: [hooks] pre_commit_extra names $extra, which does not exist." >&2
+                    exit 1
+                fi
+                (cd "$root" && sh "$extra") || { echo "pre-commit: $extra failed." >&2; exit 1; }
+            done || exit 1
+        fi
         exit 0
     fi
 done

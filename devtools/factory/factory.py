@@ -1284,7 +1284,7 @@ def command_pr(root: Path, config: Config, args: argparse.Namespace) -> str:
             raise FactoryError("Give the text with --body-file <path>.")
         body = pr_body_text(root, args.body_file)
     if action == "open":
-        # The description pr-check reads in CI, checked before the PR exists: while CI is suspended,
+        # The description pr-check reads in CI, checked before the PR exists: while CI is not live,
         # nothing else would.
         problems = bitbucket.description_problems(
             {"title": args.title, "description": body,
@@ -1786,7 +1786,7 @@ def ai_files_line(root: Path, config: Config, destination: str) -> str:
 def ai_files_warning(root: Path, config: Config, destination: str, account_id: str) -> str:
     """
     `pr open`'s note when the person opening is not an AI-files owner and the PR changes files that
-    steer the AI. `book ai-files` is the check, in CI; while CI is suspended nothing runs it before
+    steer the AI. `book ai-files` is the check, in CI; while CI is not live nothing runs it before
     the merge, so the person opening is told here. It warns and never refuses, and the description is
     left as written. The person is the Bitbucket account the open uses — the id `[ai_files] owners`
     names, from the destination branch — compared here and never printed.
@@ -1800,11 +1800,13 @@ def ai_files_warning(root: Path, config: Config, destination: str, account_id: s
         touched = ai_files_changed(root, settings, base)
     except FactoryError as error:
         return f"\nWARN  could not check whether this PR changes files that steer the AI: {error}"
+    if settings.get("solo"):
+        return ""
     owners = {str(owner.get("account_id", "")) for owner in settings.get("owners", [])} - {""}
     if not touched or account_id in owners:
         return ""
     listing = ", ".join(touched[:8]) + (f" and {len(touched) - 8} more" if len(touched) > 8 else "")
-    held = ("while CI is suspended, the person merging holds it" if local_ci_required(config)
+    held = ("while CI is not live, the person merging holds it" if local_ci_required(config)
             else "CI's ai-files-owner step checks it")
     return (f"\nWARN  {len(touched)} file(s) in this PR steer the AI ({listing}){source}. You are not an owner in "
             f"[ai_files]: an owner must make or approve this PR after its latest commit (CLAUDE.md, Git); {held}.")
@@ -1831,6 +1833,8 @@ def ai_files_staged(root: Path, config: Config) -> tuple[str, bool]:
     """
     destination = config.raw["base_ref"].removeprefix("origin/")
     settings, source = ai_files_settings(root, config, destination)
+    if settings.get("solo"):
+        return "", True  # one person: no second reviewer to ask for, and the commit says nothing about one
     staged = git_strict(root, "diff", "--cached", "--no-renames", "--name-only").splitlines()
     touched = [path for path in staged if is_ai_file(path, settings)]
     if not touched:
@@ -1845,9 +1849,10 @@ def ai_files_staged(root: Path, config: Config) -> tuple[str, bool]:
         lines.append(f"  {len(guard)} of them are the guard's own. The guard asks before a session changes "
                      "them only when it sees the write; a script or `git apply` changes them unseen, so this "
                      "is where such a change is named. Check the diff is one you meant.")
+    held = ("while CI is not live, the person merging holds that" if local_ci_required(config)
+            else "CI's ai-files step checks it")
     lines.append(f"  Your git name is {who} in [ai_files]. The pull request passes only when an owner makes it, "
-                 "or approves it after its latest commit (`book ai-files`, CLAUDE.md Git); while CI is "
-                 "suspended, the person merging holds that.")
+                 f"or approves it after its latest commit (`book ai-files`, CLAUDE.md Git); {held}.")
     return "\n".join(lines), True
 
 
@@ -1872,6 +1877,8 @@ def command_ai_files(root: Path, config: Config, args: argparse.Namespace) -> tu
             return f"Could not list the files that steer the AI: {error}", False
     destination = os.environ.get("BITBUCKET_PR_DESTINATION_BRANCH") or config.raw["base_ref"].removeprefix("origin/")
     settings, source = ai_files_settings(root, config, destination)
+    if settings.get("solo"):
+        return "Solo project ([ai_files] solo): no second reviewer is asked for.", True
     owners = {owner["account_id"]: owner["name"] for owner in settings.get("owners", [])}
     who = ", ".join(owners.values()) or "an owner ([ai_files] owners is empty)"
     base = git_out(root, "merge-base", f"origin/{destination}", "HEAD")

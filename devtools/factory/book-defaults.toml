@@ -146,6 +146,16 @@ paths = [
   ".mcp.json", ".git/hooks/**", ".factory/**", ".github/**",
 ]
 except = []
+# A project with one person in it: nobody else can approve, so the pre-commit note, the owners' approval and the
+# empty-owners slot are off. The files that steer the AI are still named by the guard and still change through a
+# pull request. Set it in factory.toml, never here.
+solo = false
+
+# The project's own pre-commit steps, run by the Book's hook after its own checks: each a path from the repository
+# root, run with `sh`, and a step that fails stops the commit. A project that had a hook of its own keeps its
+# scripts here instead of replacing the Book's hook, and the Book's self-tests (which copy the hook) never need them.
+[hooks]
+pre_commit_extra = []
 
 # What `book protection --check` holds the live branch restrictions to (the branches are the project's).
 [protection]

@@ -19,6 +19,7 @@ discovered, and none was skipped (a self-test that skips proves nothing).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -50,12 +51,33 @@ def work(folder: str, shard: int, workers: int) -> int:
     return 0 if unittest.TextTestRunner(verbosity=0).run(suite).wasSuccessful() else 1
 
 
+def run_configured(workers: int) -> int:
+    """No folder given: each `[commands] self_tests` folder, one after another, as ci-local.sh runs them."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    done = subprocess.run([sys.executable, os.path.join(root, "devtools", "book.py"), "config", "--json",
+                           "commands.self_tests"], cwd=root, capture_output=True, text=True)
+    try:
+        folders = json.loads(done.stdout) if done.returncode == 0 else []
+    except ValueError:
+        folders = []
+    if not folders:
+        print("run-self-tests: no folder given, and [commands] self_tests names none (or could not be read).")
+        return 2
+    worst = 0
+    for folder in folders:
+        print(f"== {folder}")
+        worst = max(worst, main([os.path.join(root, folder), "--workers", str(workers)]))
+    return worst
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("folder")
+    parser.add_argument("folder", nargs="?", help="the folder to run; with none, every [commands] self_tests folder")
     parser.add_argument("--workers", type=int, default=min(DEFAULT_WORKERS, os.cpu_count() or 1))
     parser.add_argument("--shard", type=int)
     args = parser.parse_args(argv)
+    if args.folder is None and args.shard is None:
+        return run_configured(args.workers)
     folder = os.path.abspath(args.folder)
     if args.shard is not None:
         return work(folder, args.shard, args.workers)

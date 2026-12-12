@@ -869,6 +869,27 @@ class RepositoryTests(unittest.TestCase):
         git(self.root, "add", "-A")
         self.assertEqual(self.factory("ai-files", "--staged"), (0, ""))
 
+    def test_a_solo_project_is_told_nothing_about_a_second_reviewer(self):
+        # `[ai_files] solo = true`, as the destination branch holds it: one person has nobody else to approve.
+        edit_ai_files(self.root, lambda section: section.replace("owners = [", "solo = true\nowners = [", 1))
+        self.stage_guard_change_by_script()
+        self.assertEqual(factory.load_config(self.root).raw["ai_files"]["solo"], True)
+        self.assertEqual(self.factory("ai-files", "--staged"), (0, ""))
+
+    def test_a_solo_project_passes_the_pull_request_check_and_the_open_note_is_silent(self):
+        edit_ai_files(self.root, lambda section: section.replace("owners = [", "solo = true\nowners = [", 1))
+        self.stage_guard_change_by_script()
+        git(self.root, "commit", "-qm", "Loosen the guard")
+        code, out = self.factory("ai-files", "7")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Solo project", out)
+        config = factory.load_config(self.root)
+        self.assertEqual(factory.ai_files_warning(self.root, config, "dev", "acc-nobody"), "")
+
+    def test_without_solo_the_default_is_off(self):
+        defaults = tomllib.loads((Path(factory.__file__).parent / "book-defaults.toml").read_text(encoding="utf-8"))
+        self.assertIs(defaults["ai_files"]["solo"], False)
+
     def test_staged_names_ai_files_that_are_not_the_guards_without_the_guard_line(self):
         (self.root / "CLAUDE.md").write_text("# Rules\n", encoding="utf-8")
         git(self.root, "add", "-A")
@@ -972,7 +993,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertIn("PR #77", out)
         self.assertIn("WARN  2 file(s) in this PR steer the AI (.claude/skills/x/SKILL.md, CLAUDE.md)", out)
         self.assertIn("an owner must make or approve this PR", out)
-        self.assertIn("while CI is suspended, the person merging holds it", out)
+        self.assertIn("while CI is not live, the person merging holds it", out)
         self.assertNotIn("acc-me", out, "the account is compared, never printed")
         self.assertNotIn("example.invalid", out)
         _, text, _, _ = client.create_pull_request.call_args.args

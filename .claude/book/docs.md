@@ -28,6 +28,7 @@ commit message, or in [`archive/`](../../docs/archive/).
   | [`architecture.md`](../../docs/architecture.md) | Open decisions, open TODOs, not-built items | Done rows → [`archive/architecture-history.md`](../../docs/archive/architecture-history.md) |
   | An FE guide in `fe-integration-guides/` | The contract as built, plus changes the FE may not have consumed yet | Older corrections → `archive/fe-guides-history.md` |
   | `qa-artifact-test-suite.md` | Our position on every case, as of the last trace | What each re-trace changed, and when → `archive/qa-suite-history.md` |
+  | A whole document the project retires (an old technical write-up, say) | — | The document → `archive/<its own name>.md`, with a first line saying it is not current and what replaced it |
   | A dated audit or report | — | The whole report, once a later one or the owning docs replace it → `archive/<name>-<date>.md` |
 
   **One archive folder, one history file per live document**, named after it. A live document
@@ -140,19 +141,25 @@ The ledger is [`open-questions.md`](../../docs/open-questions.md).
   | `OPEN · NOT POSTED` | Raised here, not yet asked on the FSD | *Still open* |
   | `OPEN · POSTED` | Asked as an FSD comment; waiting for the BA. Needs **Posted** | *Still open* |
   | `ANSWERED · THREAD ONLY` | Settled in the thread, not yet in the FSD text: ask the BA to add it, keep the thread open, build to the answer. Needs **Answered** | *Answered, waiting for the FSD text* |
-  | `RESOLVED` | Settled and in the FSD text. Needs **In FSD text** | the archive, one line under *Resolved* |
+  | `RESOLVED` | Settled and in the FSD text (or, with no FSD, in the plan or rule that now holds it: **In FSD text** is `n/a (no FSD)`). Needs **In FSD text** | the full section in `docs/archive/questions-resolved.md`, and one line under *Resolved* in `docs/open-questions.md` |
 
   `/book:raise` starts a question as NOT POSTED; `/book:check-sources` moves each one on and lists what to
   post, what to ask to add to the text and which threads to resolve — it posts nothing without the
   person's word. A superseded question says so in its section, `SUPERSEDED by Q<n>`, and moves to the
   archive like a resolved one. A question with no State line only warns, until `/book:check-sources`
   assigns one.
+- **A project with no FSD** writes **In FSD text:** `n/a (no FSD)` once the owner has answered and the answer is in
+  its plan or a rule *[enforced: `check-book.py`]*; `—` and `not yet` still mean it is not settled. Nothing else
+  changes: the owner's answer is what **Answered** records.
+- **Other documents link to `open-questions.md`, never list its question numbers** (`project.md` says "the open
+  questions", not "Q1–Q7"): a number goes stale when a question is resolved. A plan's §8 names the questions it
+  depends on, because that is its job.
 - **Every open question carries a recommendation**, and the recommendation is what
   gets built unless the Answer line says otherwise.
 - **Plain words, one closed question, no section numbers** — questions phrased around
   § numbers came back "not sure I understand".
-- **When one is RESOLVED:** move its full section to the archive and add one line
-  under *Resolved*, in its topic, stating the rule now in force. Keep the heading text
+- **When one is RESOLVED:** move its full section to `docs/archive/questions-resolved.md`, and add one line
+  under *Resolved* **in `docs/open-questions.md`** (not in the archive), in its topic, stating the rule now in force. Keep the heading text
   exactly, so its anchor still works.
 
 ## Requirements register
@@ -211,6 +218,12 @@ One per feature, in [`plans/`](../../docs/plans/).
   cannot show, and why.
 - Departing from an approved plan is discussed first, and the plan is updated in the
   same commit either way.
+- **A feature built before the Book has no plan, and says so**: its row in `project.md` Part 1 has `— (pre-Book)` in
+  the Plan cell and `Built` as its status, and nothing else is invented. The first change to it gets a plan
+  (`/book:plan`, or `/book:baseline` for several at once). A plan the project already wrote **lives in `plans/`**: the
+  rollup, the checks and `book plan-check` read that one folder, so `/book:baseline` copies one found elsewhere
+  (`docs/superpowers/plans/`, say) into it, with the original left where it was and a first line saying which is
+  current.
 
 ## Front-end documents
 

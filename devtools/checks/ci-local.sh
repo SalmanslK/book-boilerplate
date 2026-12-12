@@ -197,6 +197,9 @@ fi
 if [ -f devtools/checks/check-dotnet.py ]; then
     $py devtools/checks/check-dotnet.py || fail "check-dotnet.py"
 fi
+if [ -f devtools/checks/check-workflow.py ]; then
+    $py devtools/checks/check-workflow.py || fail "check-workflow.py"
+fi
 if [ -f devtools/checks/check-pipeline.py ]; then
     $py devtools/checks/check-pipeline.py || fail "check-pipeline.py"
 fi
@@ -211,7 +214,22 @@ echo "$ai_line" >> "$summary"
 
 # The Book's own self-tests: devtools/checks/run-self-tests.py over each [commands] self_tests folder,
 # side by side. run-self-tests.py checks the count against discovery and fails on "Ran 0 tests" or a skip.
-if [ -z "$carried" ] || printf '%s\n' "$delta" | grep -qE '^(devtools|\.githooks)/'; then
+# They test the Book's own tooling, so a branch that leaves devtools/ and .githooks/ alone has nothing for them to
+# find: they run when the branch changes either, or on --full, and the summary says when they did not.
+tooling_changed=""
+if [ -n "$full" ] || [ -z "$carried" ]; then
+    fork="$(git merge-base "$base" HEAD 2>/dev/null)" || fork=""
+    if [ -n "$full" ] || [ -z "$fork" ]; then
+        tooling_changed=yes   # no merge base to compare with: run them rather than guess
+    elif { git -c core.quotePath=false diff --name-only "$fork"; git -c core.quotePath=false ls-files --others --exclude-standard; } \
+            | grep -qE '^(devtools|\.githooks)/'; then
+        tooling_changed=yes
+    fi
+fi
+if [ -z "$carried" ] && [ -z "$tooling_changed" ]; then
+    echo "Self-tests: not run - the branch changes nothing under devtools/ or .githooks/ (--full runs them)" >> "$summary"
+fi
+if { [ -z "$carried" ] && [ -n "$tooling_changed" ]; } || printf '%s\n' "$delta" | grep -qE '^(devtools|\.githooks)/'; then
     step "Self-tests"
     folders="$($py devtools/book.py config --json commands.self_tests \
         | $py -c 'import json, sys; print("\n".join(json.load(sys.stdin)))' | tr -d '\r')" \
