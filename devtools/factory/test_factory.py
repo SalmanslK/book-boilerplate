@@ -1546,7 +1546,7 @@ class RepositoryTests(unittest.TestCase):
     def test_pr_comments_with_an_id_says_whether_that_comment_is_resolved(self):
         self.pushed_branch()
         client = self.bitbucket()
-        client.get.side_effect = [{"id": 1, "resolution": {"type": "comment_resolution"}}, {"id": 2}]
+        client.comment.side_effect = [{"id": 1, "resolution": {"type": "comment_resolution"}}, {"id": 2}]
         client.comments.return_value = []
         with mock.patch.object(factory, "bitbucket_client", return_value=client):
             _, resolved = self.factory("pr", "comments", "--number", "7", "--comment-id", "1")
@@ -1557,7 +1557,7 @@ class RepositoryTests(unittest.TestCase):
     def test_pr_comments_with_an_id_prints_the_thread_its_text_and_its_replies(self):
         self.pushed_branch()
         client = self.bitbucket()
-        client.get.return_value = {
+        client.comment.return_value = {
             "id": 1, "inline": {"path": "src/A.cs", "to": 12}, "user": {"display_name": "Reviewer"},
             "content": {"raw": "Rename this.\nIt says what it is not."}}
         client.comments.return_value = [

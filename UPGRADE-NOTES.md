@@ -4,6 +4,24 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.25** (book plugin v1.0.26): `book pr` (show, comments, open, describe, comment, post, resolve, whoami)
+and `book pr-check` work on GitHub as on Bitbucket: the host is read from `origin` (or Actions' `GITHUB_REPOSITORY`),
+and the token is read inside the tool, as before (`GITHUB_TOKEN` in CI; a person's own stored credential for
+anything done in their name). `book ai-files` passes an owner's own PR, or one an owner approved on its current head commit, and
+`book protection` reads classic branch protection (a ruleset is not read, and it says so); either one that cannot
+read says *Could not check* and never passes. `book verify` asks a person to confirm that the owners' review is
+required in CODEOWNERS and the branch protection. A new `github` pack adds `.github/workflows/book.yml`,
+the Book's checks on a pull request (a Book names `bitbucket` or `github`, never both). A build's release notes
+belong to every Book: `docs/release-notes/` and its owner row move from the fe-guides pack to the core, and a
+build's file is `<env>-build-<n>.md` (`qa`, `uat`, `prod`; `qa-build-<n>.md` stays the QA form). A 1.7 project
+upgrades with `book upgrade --apply`, then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.26` by hand.
+- A project on GitHub adds `"github"` to `[book] packs`, and `book upgrade --apply` writes
+  `.github/workflows/book.yml` (a project that keeps its own workflow lists the file under `[book] declined`). It
+  adds its stack's build and test steps after the Book's, and turns on branch protection and CODEOWNERS for the
+  files that steer the AI (`[ai_files] paths`) in the repository's settings.
+- A project without the fe-guides pack creates `docs/release-notes/` with a `.gitkeep`, if it has none.
+
 **1.7.24** (book plugin v1.0.25): the guard refuses a search that would print the closed history
 (`docs/archive`) into the session without naming it; `[guard] archive_search` sets `refuse`, `warn` or `off`
 (D178). A `SessionStart` hook (`devtools/factory/hooks/session_status.py`) adds `docs/project.md`'s generated

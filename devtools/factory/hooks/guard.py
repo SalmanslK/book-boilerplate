@@ -259,7 +259,7 @@ SECRET_FILE_NAMES = frozenset({".env", ".env.local", ".env.development", ".env.p
 # Python code that reads the Book's credential tools' tokens or dumps the environment (Book D140): `import
 # bitbucket; bitbucket.token()`, `print(os.environ)`.
 PYTHON_CREDENTIAL_CODE = re.compile(
-    r"\b(?:import|from)\s+(?:bitbucket|jira|drive)\b|\b(?:token|credential)\s*\(|"
+    r"\b(?:import|from)\s+(?:bitbucket|github|jira|drive)\b|\b(?:token|credential)\s*\(|"
     r"os\.environ\b(?!\s*(?:\[|\.get\s*\())|environ\.copy\(|"
     r"(?:environ\[|environ\.get\(|getenv\()\s*['\"][^'\"]*(?:PASSWORD|PASSWD|TOKEN|SECRET|"
     r"CREDENTIAL|API_?KEY|PRIVATE_?KEY)", re.IGNORECASE)

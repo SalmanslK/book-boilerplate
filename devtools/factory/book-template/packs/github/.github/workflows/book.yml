@@ -1,0 +1,63 @@
+# The Book's checks on every pull request, on GitHub Actions: the same ones the Bitbucket pack's pipeline runs.
+# `book protection` is not here: reading the branch rules needs a token that can also change them, so a person runs
+# `book protection --check` with their own credential. Require an AI-file owner's review in CODEOWNERS and the
+# branch's protection rules too: `book ai-files` below checks the owners' approval, the rules enforce it.
+# A pull request is the only way onto a long-lived branch, so there is no `push` trigger: a push to a work branch
+# runs nothing. Check a branch before its pull request with devtools/checks/ci-local.sh.
+# Add the stack's own build and test steps after the Book's (the dotnet pack: restore, build, test).
+name: book
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  book:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The checks compare with the destination branch, so the whole history: a shallow clone can miss the
+      # merge base, and then they could not check.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the destination branch
+        run: git fetch --quiet origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+      - name: The Book keeps its rules
+        run: |
+          python devtools/checks/check-book.py
+          python devtools/checks/check-rules.py --check
+          python devtools/checks/gen-task-rollup.py --check
+          python devtools/checks/check-code-rules.py
+      - name: Nothing private is tracked or added
+        run: |
+          python devtools/checks/check-private-data.py --tracked
+          python devtools/checks/check-private-data.py --commits "origin/${{ github.base_ref }}..HEAD" --accepted-from "origin/${{ github.base_ref }}"
+      - name: Protected paths and commit messages
+        run: |
+          python devtools/checks/check-protected-paths.py --base "origin/${{ github.base_ref }}"
+          python devtools/checks/check-commit-msg.py --commits "origin/${{ github.base_ref }}..HEAD"
+      - name: Files that steer the AI are an owner's, or an owner approved them
+        # Reads the PR's reviews and commits; a re-run after the owner's approval is how it turns green.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python devtools/book.py ai-files --number "${{ github.event.pull_request.number }}"
+        if: github.event_name == 'pull_request'
+      - name: A branch that changes code is tied to a plan
+        run: python devtools/book.py plan-check --base "origin/${{ github.base_ref }}"
+      - name: The self-tests
+        run: |
+          python devtools/checks/run-self-tests.py devtools/factory/hooks
+          python devtools/checks/run-self-tests.py devtools/factory
+          python devtools/checks/run-self-tests.py devtools/checks
+          python devtools/checks/run-self-tests.py devtools/skills
+      - name: The pull request's description, read back from GitHub
+        # Read-only: Actions' own token, never printed. It is a bot's, so it only reads.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python devtools/book.py pr-check --number "${{ github.event.pull_request.number }}"
+        if: github.event_name == 'pull_request'

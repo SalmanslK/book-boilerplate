@@ -60,7 +60,7 @@ same refresh from the base branch, and two branches never rewrite the same doc d
 
 Do not create a markdown file for a topic an owner already covers. The routine new
 files are exactly: **a feature's plan** (copy [`plans/_template.md`](../../docs/plans/_template.md)),
-**that feature's FE integration guide**, and **a QA build's release notes**.
+**that feature's FE integration guide** (the fe-guides pack), and **a build's release notes**.
 Anything else is a decision to raise first. `project.md` and `open-questions.md` grow a
 section; they do not spawn a sibling (the `archive/` split above is the one
 exception).
@@ -224,7 +224,14 @@ Three files, three directions — keep them apart:
 
 A guide's header carries one line: *Last checked against the code: <date> (<commit>)*, or
 *(<branch> <commit>)* to name the branch checked.
-What changed for the front end in a build goes in `release-notes/`.
+
+## Release notes
+
+`release-notes/<env>-build-<n>.md` is one build's notes for one environment (`qa`, `uat` or `prod`), written
+by `/book:release-notes` from what merged since that environment's last build. It is a dated record, like the
+archive: once merged it is never edited, and a correction goes in the next build's notes. `qa-build-<n>.md`
+is the QA form. What changed for the front end goes in the notes' own section where the fe-guides pack is
+installed.
 
 ## Generated — never hand-edit
 

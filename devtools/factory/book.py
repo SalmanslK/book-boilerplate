@@ -744,6 +744,14 @@ def on_bitbucket(ctx: Context) -> bool | None:
     return "bitbucket.org" in out.lower()
 
 
+def on_github(ctx: Context) -> bool:
+    """Whether the repository is on GitHub: the github pack says so, or `origin` is on github.com."""
+    if "github" in (ctx.config.get("book", {}).get("packs") or []):
+        return True
+    code, out = ctx.run(["git", "remote", "get-url", "origin"], ctx.root, 30)
+    return code == 0 and "github.com" in out.lower()
+
+
 def n15_factory_config(ctx: Context) -> list[Line]:
     name = "factory.toml paths and owners"
     if not ctx.config:
@@ -759,7 +767,7 @@ def n15_factory_config(ctx: Context) -> list[Line]:
         problems.append("[guard] ask and ask_except differ from [ai_files] paths and except")
     owners = [o for o in ai.get("owners", []) if isinstance(o, dict) and o.get("account_id")
               and not FILL.search(str(o.get("account_id")))]
-    if not owners and on_bitbucket(ctx) is not False:
+    if not owners and on_bitbucket(ctx) is not False and not on_github(ctx):
         fill.append("[ai_files] owners (each owner runs `book pr whoami`)")
     notes = (ctx.config.get("deploy") or {}).get("notes") or {}
     if notes:
@@ -1154,10 +1162,14 @@ def verify(ctx: Context) -> tuple[str, bool]:
             line.code = line.code or code
         lines += found
     lines += run_existing(ctx)
-    if on_bitbucket(ctx) is False:
+    if on_github(ctx):
+        lines.append(Line(CONFIRM, "AI-file owners are required reviewers on the base", "a person checks CODEOWNERS and the "
+                          "branch protection in the GitHub repository settings; `book ai-files` checks the owners' "
+                          "approval, the settings enforce it", "N21"))
+    elif on_bitbucket(ctx) is False:
         # Book D141: the owners' review is a Bitbucket setting; elsewhere the Book's AI-files commands do not run.
-        lines.append(Line(NA, "AI-file owners are default reviewers on the base", "the Git host is not Bitbucket: "
-                          "`book ai-files` and `book pr` work with Bitbucket only", "N21"))
+        lines.append(Line(NA, "AI-file owners are default reviewers on the base", "the Git host is neither Bitbucket "
+                          "nor GitHub: `book ai-files` and `book pr` work with those two only", "N21"))
     else:
         lines.append(Line(CONFIRM, "AI-file owners are default reviewers on the base", "a person checks the "
                           "repository settings in Bitbucket; no tool reads them", "N21"))
@@ -1216,9 +1228,11 @@ def load_params(path: Path) -> dict:
             for o in owners):
         raise BookError('owners is a list of tables, one per owner: owners = [{ name = "A Person", account_id = '
                         '"the Git host account id" }] (`book pr whoami` prints the id), or [] for none yet.')
-    unknown = [p for p in params["packs"] if p not in ("deploy", "bitbucket", "fe-guides")]
+    unknown = [p for p in params["packs"] if p not in ("deploy", "bitbucket", "github", "fe-guides")]
     if unknown:
-        raise BookError(f"packs {unknown} are not in this template (deploy, bitbucket, fe-guides).")
+        raise BookError(f"packs {unknown} are not in this template (deploy, bitbucket, github, fe-guides).")
+    if "bitbucket" in params["packs"] and "github" in params["packs"]:
+        raise BookError("packs names both bitbucket and github: a repository is on one Git host.")
     if params["stack"] not in STACKS:
         raise BookError(f"stack is {params['stack']!r}; this template supports {', '.join(STACKS)}.")
     if params["mode"] not in ("greenfield", "brownfield"):

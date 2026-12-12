@@ -156,7 +156,7 @@ characters (0 turns it off). It never blocks a session; what it cannot read it l
 
 Packs: `dotnet` (the .NET rules, checks, nested `CLAUDE.md` files and review dimensions), `pytest` (the
 Python code rules and test-result check), `deploy` (the deploy rules and their checks; `/book:deploy` is the plugin's),
-`bitbucket` (the pipeline and its check), `fe-guides` (the FE guides' rules and template, and their check; `/book:check-guides`, `/book:publish-guides` and `/book:release-notes` are the plugin's, and apply where this pack is installed).
+`bitbucket` (the pipeline and its check), `github` (the GitHub Actions workflow: a repository is on one Git host, so a Book installs one of the two; `book pr`, `book ai-files` and `book protection` work on either), `fe-guides` (the FE guides' rules and template, and their check; `/book:check-guides` and `/book:publish-guides` are the plugin's, and apply where this pack is installed; `/book:release-notes` applies in every Book).
 
 ## Private settings
 

@@ -278,6 +278,8 @@ class Bitbucket:
     fetch: Fetch = fetch_with_curl
     send: Send = send_with_curl
     put: Send = put_with_curl
+    NAME = "Bitbucket"  # what messages call the host, and the host a credential is stored for
+    HOST = "bitbucket.org"
 
     @classmethod
     def for_repository(cls, root: Path, personal: bool = False) -> Bitbucket:
@@ -358,6 +360,9 @@ class Bitbucket:
 
     def comments(self, number: int) -> list[dict]:
         return self.paged(f"pullrequests/{number}/comments?pagelen=100")
+
+    def comment(self, number: int, comment_id: int) -> dict:
+        return self.get(f"pullrequests/{number}/comments/{comment_id}")
 
     def post_comment(self, number: int, raw: str, path: str = "", line: int = 0) -> dict:
         """One comment, inline on `path` at `line` of the new file when a path is given."""

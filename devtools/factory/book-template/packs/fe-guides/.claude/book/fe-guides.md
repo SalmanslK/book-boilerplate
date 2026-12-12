@@ -15,5 +15,4 @@ Book's** — `book upgrade` replaces it, and check-book fails when a project's c
 | How the front end calls one **built** module | its guide in `docs/fe-integration-guides/` |
 | What every module's API does the same way (auth, errors, paging) | `docs/fe-integration-guides/api-conventions.md` |
 | Which endpoints the front end requires, and whether we have them | `docs/api/fe-api-coverage.md` |
-| What one QA build delivered (a dated snapshot) | `docs/release-notes/` |
 | How a screen works where the requirements and the wireframes are silent | `docs/ui-standard.md` |

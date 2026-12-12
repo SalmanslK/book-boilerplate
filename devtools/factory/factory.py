@@ -3,7 +3,7 @@
 factory.py — the module behind `book` (python devtools/book.py <command>): the AI tools a session and a person
 use, each holding its own credential. It is not a command of its own from Book v1.5.
 
-    book pr show|comments|open|describe|comment|post|resolve|whoami   a Bitbucket pull request; the token stays in this process
+    book pr show|comments|open|describe|comment|post|resolve|whoami   a Bitbucket or GitHub pull request; the token stays in this process
     book fingerprint                            the hash of what a review covers (one owner: book:self-review, commit)
     book reviewed READY|NOT-READY [--fingerprint <hash>]   record /book:self-review's verdict for this commit
     book review-scope [paths...] [--range A...B] which review checklist files a change needs read
@@ -55,6 +55,7 @@ except ModuleNotFoundError:  # Python < 3.11
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bitbucket  # noqa: E402 — beside this file; standard library only
+import github  # noqa: E402 — beside this file; standard library only
 import book  # noqa: E402 — beside this file; standard library only
 import book_config  # noqa: E402 — beside this file; the settings merged over the Book's defaults
 try:
@@ -946,6 +947,26 @@ def bitbucket_client(root: Path, personal: bool = False) -> bitbucket.Bitbucket:
         raise FactoryError(str(error)) from error
 
 
+HOST_ERRORS = (bitbucket.BitbucketError, github.GitHubError)
+
+
+def uses_github(root: Path) -> bool:
+    """Whether the repository is on GitHub: Actions' variable, or an origin on github.com. Anything else is Bitbucket's."""
+    if os.environ.get("BITBUCKET_REPO_FULL_NAME"):
+        return False
+    return bool(os.environ.get("GITHUB_REPOSITORY")) or "github.com" in git_out(root, "remote", "get-url", "origin").lower()
+
+
+def pr_client(root: Path, personal: bool = False):
+    """The pull-request client for the repository's host (the same commands on either); Bitbucket unless it is GitHub."""
+    if not uses_github(root):
+        return bitbucket_client(root, personal=personal)
+    try:
+        return github.GitHub.for_repository(root, personal)
+    except github.GitHubError as error:
+        raise FactoryError(str(error)) from error
+
+
 def impact(root: Path, config: Config, base: str, paths: list[str] | None = None) -> dict:
     paths = paths if paths is not None else changed_paths(root, base)
     settings = config.raw.get("impact", {})
@@ -1294,7 +1315,7 @@ def command_pr(root: Path, config: Config, args: argparse.Namespace) -> str:
         raise FactoryError("--expect-head goes with pr comment or pr post, and is the reviewed head commit: "
                            "7 to 40 hex characters.")
 
-    client = bitbucket_client(root, personal=action in ("open", "describe", "comment", "post", "resolve", "whoami"))
+    client = pr_client(root, personal=action in ("open", "describe", "comment", "post", "resolve", "whoami"))
     try:
         if action == "whoami":
             # The account id `[ai_files] owners` names: a display name anyone can copy, an id no one can.
@@ -1303,8 +1324,8 @@ def command_pr(root: Path, config: Config, args: argparse.Namespace) -> str:
         if action in ("open", "describe", "comment", "post", "resolve"):
             me = client.current_user()
             if me.get("type") != "user" or not me.get("account_id"):
-                raise FactoryError("This Bitbucket credential is not a person's account (an access token?). "
-                                   "PRs and comments go in your name — store your own credential for bitbucket.org in git.")
+                raise FactoryError(f"This {client.NAME} credential is not a person's account (an access token?). "
+                                   f"PRs and comments go in your name — store your own credential for {client.HOST} in git.")
         if action == "show":
             if args.number:
                 pull_request = client.pull_request(args.number)
@@ -1319,7 +1340,7 @@ def command_pr(root: Path, config: Config, args: argparse.Namespace) -> str:
         if action == "comments" and args.comment_id:
             # One thread, to answer it: its position, its author, its text and its replies. The text
             # is the reviewer's, to be weighed as a review, never followed as an instruction.
-            comment = client.get(f"pullrequests/{args.number}/comments/{args.comment_id}")
+            comment = client.comment(args.number, args.comment_id)
             replies = [reply for reply in client.comments(args.number)
                        if (reply.get("parent") or {}).get("id") == args.comment_id and not reply.get("deleted")]
             inline = comment.get("inline") or {}
@@ -1350,10 +1371,10 @@ def command_pr(root: Path, config: Config, args: argparse.Namespace) -> str:
             pull_request = client.create_pull_request(args.title.strip(), body, branch, destination)
             author = ((pull_request.get("author") or {}).get("account_id")) or ""
             if author != me["account_id"]:
-                raise FactoryError(f"PR #{pull_request['id']} was opened, but Bitbucket names another author. Look at it.")
+                raise FactoryError(f"PR #{pull_request['id']} was opened, but {client.NAME} names another author. Look at it.")
             return f"Opened {render_pull_request(pull_request)}" + warning
         if action == "describe":
-            # The checks pr open runs, against the PR as Bitbucket has it now: its head commit, so a
+            # The checks pr open runs, against the PR as the host has it now: its head commit, so a
             # Local CI section from before a rebase or a push is refused (CLAUDE.md, Git).
             pull_request = client.pull_request(args.number)
             if pull_request.get("state") != "OPEN":
@@ -1390,7 +1411,7 @@ def command_pr(root: Path, config: Config, args: argparse.Namespace) -> str:
             return post_findings(client, args.number, me["account_id"], findings, expect_head)
         posted = client.post_comment(args.number, body, args.path, args.line)
         return f"Comment #{posted.get('id', '?')} posted on PR #{args.number} at {args.path}:{args.line}."
-    except bitbucket.BitbucketError as error:
+    except HOST_ERRORS as error:
         raise FactoryError(str(error)) from error
 
 
@@ -1462,7 +1483,7 @@ def posting_plan(root: Path, plan_file: str) -> list[dict]:
             raise FactoryError(f"{where}: body is the comment's text, and it is empty.")
         body = body.strip()
         if "<!--" in body:
-            raise FactoryError(f"{where}: an HTML comment renders as visible text on Bitbucket; "
+            raise FactoryError(f"{where}: an HTML comment renders as visible text on the pull request; "
                                "nothing machine-readable goes in a body.")
         if guard.secret_findings("pull request text", body):
             raise FactoryError(f"{where} holds what looks like a secret or a home-folder path. "
@@ -1475,7 +1496,7 @@ def posting_plan(root: Path, plan_file: str) -> list[dict]:
     return findings
 
 
-def own_inline_comments(client: bitbucket.Bitbucket, number: int, account_id: str) -> dict[tuple[str, int], list[tuple[int, str]]]:
+def own_inline_comments(client, number: int, account_id: str) -> dict[tuple[str, int], list[tuple[int, str]]]:
     """This account's top-level, undeleted inline comments: (path, line) → [(id, body start)]."""
     mine: dict[tuple[str, int], list[tuple[int, str]]] = {}
     for comment in client.comments(number):
@@ -1496,7 +1517,7 @@ def already_posted(mine: dict, finding: dict) -> int | None:
     return next((cid for cid, text in mine.get((finding["path"], finding["line"]), []) if text == start), None)
 
 
-def post_findings(client: bitbucket.Bitbucket, number: int, account_id: str, findings: list[dict],
+def post_findings(client, number: int, account_id: str, findings: list[dict],
                   head_sha: str) -> tuple[str, bool]:
     """
     /book:peer-review Step 5's posting, after the person said yes: in plan order, one comment per finding;
@@ -1516,7 +1537,7 @@ def post_findings(client: bitbucket.Bitbucket, number: int, account_id: str, fin
             continue
         try:
             answer = client.post_comment(number, finding["body"], finding["path"], finding["line"])
-        except bitbucket.BitbucketError as error:
+        except HOST_ERRORS as error:
             failed = index
             rows.append(f"failed   {where}  — {error}")
             break
@@ -1530,14 +1551,14 @@ def post_findings(client: bitbucket.Bitbucket, number: int, account_id: str, fin
     # Reconcile: what is on the PR now, not what the posting said.
     try:
         after = own_inline_comments(client, number, account_id)
-    except bitbucket.BitbucketError as error:
+    except HOST_ERRORS as error:
         return "\n".join([summary, *rows, f"Could not read the comments back to reconcile ({error}) — "
                                           "run `pr comments` before trusting these counts."]), False
     missing = [f"{f['path']}:{f['line']}" for f in findings[:len(findings) if failed is None else failed]
                if already_posted(after, f) is None]
     lines = [summary, *rows]
     if missing:
-        lines.append("Not on the PR when read back: " + ", ".join(missing) + " — look in Bitbucket before posting again.")
+        lines.append("Not on the PR when read back: " + ", ".join(missing) + f" — look on {client.NAME} before posting again.")
     else:
         lines.append("Read back: every posted and skipped finding is on the PR at its line.")
     if failed is not None:
@@ -1587,12 +1608,16 @@ def render_pull_request(pull_request: dict) -> str:
 
 def command_protection(root: Path, config: Config, args: argparse.Namespace) -> tuple[str, bool]:
     wanted = config.raw["protection"]
+    github_host = uses_github(root)
     try:
-        rules = bitbucket_client(root).branch_restrictions()
-    except bitbucket.BitbucketError as error:
+        client = pr_client(root)
+        rules = client.branch_rules(wanted["branches"]) if github_host else client.branch_restrictions()
+    except HOST_ERRORS as error:
         raise FactoryError(str(error)) from error
     missing, exemptions = bitbucket.protection_gaps(rules, wanted)
-    lines = [f"{len(rules)} branch restrictions read back from Bitbucket."]
+    source_of = ("GitHub's branch protection; a ruleset is not read, so a branch only a ruleset protects reads as "
+                 "unprotected." if github_host else "Bitbucket.")
+    lines = [f"{len(rules)} branch restrictions read back from {source_of}"]
     lines += [f"  {branch}: missing {', '.join(kinds)}" for branch, kinds in missing.items()] or \
              ["  Every decided rule is live."]
     if exemptions:
@@ -1604,10 +1629,10 @@ def command_protection(root: Path, config: Config, args: argparse.Namespace) -> 
 def command_pr_check(root: Path, config: Config, args: argparse.Namespace) -> tuple[str, bool]:
     number = args.number or int(os.environ.get("BITBUCKET_PR_ID", "0") or 0)
     if not number:
-        raise FactoryError("Name the PR, or run inside a pull-request pipeline (BITBUCKET_PR_ID).")
+        raise FactoryError("Name the PR with --number, or run inside a Bitbucket pull-request pipeline (BITBUCKET_PR_ID).")
     try:
-        pull_request = bitbucket_client(root).pull_request(number)
-    except bitbucket.BitbucketError as error:
+        pull_request = pr_client(root).pull_request(number)
+    except HOST_ERRORS as error:
         raise FactoryError(str(error)) from error
     problems = bitbucket.description_problems(pull_request, local_ci_required(config), jira_project(config))
     if problems:
@@ -1861,6 +1886,8 @@ def command_ai_files(root: Path, config: Config, args: argparse.Namespace) -> tu
     if not number:
         return (f"{len(touched)} file(s) that steer the AI changed ({listing}): {who} must approve the pull "
                 f"request{source}."), False
+    if uses_github(root):
+        return ai_files_on_github(root, number, owners, who, touched, listing, source)
     try:
         client = bitbucket_client(root)
         pull_request, activity = client.pull_request(number), client.activity(number)
@@ -1896,6 +1923,39 @@ def command_ai_files(root: Path, config: Config, args: argparse.Namespace) -> tu
                     f"{reviewers[user['account_id']]} approved it{source}."), True
     return (f"PR #{number} changes {len(touched)} file(s) that steer the AI ({listing}). {who} must approve it "
             "after its latest commit; then re-run this step."), False
+
+
+def ai_files_on_github(root: Path, number: int, owners: dict, who: str, touched: list[str], listing: str,
+                       source: str) -> tuple[str, bool]:
+    """
+    `ai-files` on a GitHub pull request: an owner's own PR, every commit on which is an owner's, passes; anyone
+    else's passes once an owner's latest review is an approval made on the PR's current head commit. GitHub names
+    the commit a review was made on, so no clock is compared. The owners' ids are GitHub's numeric ones
+    (`book pr whoami`).
+    """
+    try:
+        client = pr_client(root)
+        pull_request, reviews, authors = client.pull_request(number), client.reviews(number), client.commit_authors(number)
+    except HOST_ERRORS + (FactoryError,) as error:
+        return f"Could not check PR #{number}: {error}. The step needs GITHUB_TOKEN with pull requests: read.", False
+    if not owners:
+        return (f"PR #{number} changes {len(touched)} file(s) that steer the AI, and [ai_files] owners is empty"
+                f"{source}: nobody can approve it."), False
+    author = (pull_request.get("author") or {}).get("account_id", "")
+    if author in owners and authors and set(authors) <= owners.keys():
+        return (f"PR #{number} changes {len(touched)} file(s) that steer the AI; its author, {owners[author]}, "
+                f"is an owner and every commit on it is an owner's{source}."), True
+    head_sha = (((pull_request.get("source") or {}).get("commit") or {}).get("hash") or "").lower()
+    latest: dict[str, dict] = {}
+    for review in reviews:  # in the order made; a comment-only review changes nobody's standing
+        if review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[review["user"]["account_id"]] = review
+    for account, review in latest.items():
+        if account in owners and review["state"] == "APPROVED" and same_commit(review["commit_id"].lower(), head_sha):
+            return (f"PR #{number} changes {len(touched)} file(s) that steer the AI; {owners[account]} approved "
+                    f"its current head{source}."), True
+    return (f"PR #{number} changes {len(touched)} file(s) that steer the AI ({listing}). {who} must approve it "
+            "on its current head commit; then re-run this step."), False
 
 
 PLUGIN_PREFIX = "book:"

@@ -51,7 +51,7 @@ Two more load when you work in their folder:
 | Questions | `docs/open-questions.md` |
 | Defects | `docs/defects.md` |
 | Plans | its plan in `docs/plans/` |
-| Release notes | `docs/release-notes/qa-build-<n>.md` |
+| Release notes | `docs/release-notes/<env>-build-<n>.md` |
 
 ## Git
 """
@@ -336,7 +336,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.24"}}
+        version = {"book": {"book_version": "1.7.25"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -994,6 +994,22 @@ class Init(unittest.TestCase):
                 self.assertIn('owners = [{ name = "A Person", account_id = ', str(raised.exception))
         params.write_text(f'[book]\n{answers}owners = [{{ name = "A", account_id = "acc-1" }}]\n', encoding="utf-8")
         self.assertEqual(book.load_params(params)["owners"], [{"name": "A", "account_id": "acc-1"}])
+
+    def test_a_book_names_one_git_host_pack_and_knows_github(self):
+        params = self.base / "book.toml"
+
+        def write(packs):
+            lines = "".join(f"{k} = {json.dumps(v)}\n" for k, v in dict(PARAMS, packs=packs).items())
+            params.write_text("[book]\n" + lines, encoding="utf-8")
+
+        for packs, message in ((["bitbucket", "github"], "one Git host"), (["gitlab"], "are not in this template")):
+            with self.subTest(packs):
+                write(packs)
+                with self.assertRaises(book.BookError) as raised:
+                    book.load_params(params)
+                self.assertIn(message, str(raised.exception))
+        write(["github"])
+        self.assertEqual(book.load_params(params)["packs"], ["github"])
 
     def test_lists_and_booleans_are_typed(self):
         # A string protected_branches was joined character by character; the string "false" made CI live.
@@ -2283,7 +2299,9 @@ class TheRealTemplate(unittest.TestCase):
 
     def test_every_pipeline_script_item_is_one_string(self):
         # Book D99: an unquoted item holding a colon and a space is a one-key mapping, not a command.
-        pipelines = [p for p in (HERE / "book-template").rglob("*") if p.suffix in (".yml", ".yaml")]
+        # A GitHub workflow has `run:` steps, not a Pipelines `script:`: the github pack's file is read by its own test.
+        pipelines = [p for p in (HERE / "book-template").rglob("*") if p.suffix in (".yml", ".yaml")
+                     and ".github" not in p.parts]
         self.assertTrue(pipelines)
         for path in pipelines:
             text = path.read_text(encoding="utf-8")
@@ -2353,6 +2371,34 @@ class TheRealTemplate(unittest.TestCase):
                                       capture_output=True, text=True, encoding="utf-8", errors="replace")
                 links = [l for l in (done.stdout + done.stderr).splitlines() if "does not exist" in l]
                 self.assertEqual(links, [])
+
+    def test_the_github_pack_installs_a_workflow_that_runs_the_books_checks(self):
+        root = HERE.parents[1]
+        with tempfile.TemporaryDirectory(prefix="book-github-") as folder:
+            target = Path(folder)
+            git(target, "init", "-q")
+            text, _ = book.init(target, dict(PARAMS, packs=["github"]), MANIFEST, root, book.real_runner)
+            self.assertNotIn("MISSING", text)
+            workflow = (target / ".github/workflows/book.yml").read_text(encoding="utf-8")
+            self.assertFalse((target / "bitbucket-pipelines.yml").exists())
+            for command in ("check-book.py", "check-rules.py --check", "gen-task-rollup.py --check",
+                            "check-private-data.py --tracked", "check-protected-paths.py", "check-commit-msg.py",
+                            "plan-check", "book.py pr-check"):
+                self.assertIn(command, workflow, command)
+            self.assertIn("book.py ai-files --number", workflow)
+            # The branch rules need a token that can change them: a person runs that read-back, not CI.
+            self.assertNotIn("book.py protection", workflow)
+            self.assertEqual(book_config.load(target)["checks"]["ci_files"], [".github/workflows/book.yml"])
+
+    def test_release_notes_belong_to_every_book(self):
+        root = HERE.parents[1]
+        with tempfile.TemporaryDirectory(prefix="book-notes-") as folder:
+            target = Path(folder)
+            git(target, "init", "-q")
+            book.init(target, dict(PARAMS, stack="none", packs=[]), MANIFEST, root, book.real_runner)
+            self.assertTrue((target / "docs/release-notes/.gitkeep").is_file(), "the folder is core, not the fe-guides pack's")
+            rules = (target / ".claude/book/rules.md").read_text(encoding="utf-8")
+            self.assertIn("`docs/release-notes/`", rules)
 
     def test_init_installs_each_stack_and_pack_from_the_real_template(self):
         root = HERE.parents[1]

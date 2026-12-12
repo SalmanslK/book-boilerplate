@@ -1,0 +1,6 @@
+# The Book's defaults for the github pack: the CI file the checks read. Read after book-defaults.toml when
+# `[book] packs` names github. The Book's file, like book-defaults.toml: change a value in factory.toml,
+# never here.
+
+[checks]
+ci_files = [".github/workflows/book.yml"]

@@ -7,7 +7,7 @@
 # Bump `version` (semver, the same as factory.toml's book_version) with any change here, in
 # skeletons/ or in packs/; a copied Book carries the version it came from.
 
-version = "1.7.24"
+version = "1.7.25"
 
 # The guard hook's matcher must cover every tool it judges (N2).
 guard_matcher = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", "Read",
@@ -25,11 +25,11 @@ plugin = "book@book-plugins"
 # book:reviewer is the one agent the AI guide names (1.0.9).
 plugin_min = "1.0.9"
 # The plugin release this Book release pins in .claude/settings.json: verify names an older pin (Book D141).
-plugin_pin = "1.0.25"
+plugin_pin = "1.0.26"
 skills = []
 
 # P folders: kept in git even when empty (N19), created with a .gitkeep by init.
-folders = ["docs/plans", "docs/archive", "docs/Audit", "docs/requirements", "requirements/fsd"]
+folders = ["docs/plans", "docs/archive", "docs/Audit", "docs/requirements", "docs/release-notes", "requirements/fsd"]
 
 # The names the template's own files carry: init replaces these with the new project's names.
 [source]
@@ -55,7 +55,7 @@ book = [
   ".githooks/pre-commit", ".githooks/commit-msg", ".claude/settings.json",
   "AGENTS.md", ".cursor/rules/docs.mdc", ".cursor/rules/tests.mdc", ".cursor/rules/boilerplate.mdc",
   "docs/plans/_template.md",
-  "devtools/book.py", "devtools/factory/factory.py", "devtools/factory/bitbucket.py", "devtools/factory/jira.py",
+  "devtools/book.py", "devtools/factory/factory.py", "devtools/factory/bitbucket.py", "devtools/factory/github.py", "devtools/factory/jira.py",
   "devtools/factory/drive.py", "devtools/factory/deploy.py", "devtools/factory/book.py",
   "devtools/factory/snapshots.py", "devtools/factory/deltas.py", "devtools/factory/fixture_project.py", "devtools/factory/book_config.py",
   "devtools/factory/book_migrate.py",
@@ -139,14 +139,17 @@ owners = [
 skeletons = {}
 folders = []
 
+[packs.github]
+skeletons = {}
+folders = []
+
 [packs.fe-guides]
 skeletons = { "docs/fe-integration-guides/api-conventions.md" = "api-conventions.md.tmpl", "docs/api/fe-api-coverage.md" = "owned.md.tmpl", "docs/ui-standard.md" = "ui-standard.md.tmpl" }
-folders = ["docs/fe-integration-guides", "docs/api", "docs/release-notes"]
+folders = ["docs/fe-integration-guides", "docs/api"]
 owners = [
     { topic = "How the front end calls one **built** module", owner = "its guide in `docs/fe-integration-guides/`" },
     { topic = "What every module's API does the same way (auth, errors, paging)", owner = "`docs/fe-integration-guides/api-conventions.md`" },
     { topic = "Which endpoints the front end requires, and whether we have them", owner = "`docs/api/fe-api-coverage.md`" },
-    { topic = "What one QA build delivered (a dated snapshot)", owner = "`docs/release-notes/`" },
     { topic = "How a screen works where the requirements and the wireframes are silent", owner = "`docs/ui-standard.md`" },
 ]
 # The Book's rules files this pack adds, which the root CLAUDE.md imports after the Book's own.

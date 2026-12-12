@@ -66,6 +66,7 @@ the project's `CLAUDE.md`. Every doc in `docs/` and at the root has a row or a f
 | Which QA test cases are ours, and whether we satisfy them | `docs/qa-artifact-test-suite.md` |
 | **The FSD's requirements**, one row each, and whether each is built and proved | `docs/requirements/` — one register per module |
 | FSD ↔ plan ↔ code ↔ test traceability — written only by `/book:fact-check` | `docs/Audit/` |
+| What one build delivered to one environment (a dated snapshot) | `docs/release-notes/` |
 | Closed history — fixed defects, answered questions, earlier revisions | `docs/archive/` — **never a current rule** |
 | Rules to follow while working | the `CLAUDE.md` files and the Book's rules they import (`.claude/book/`) |
 | How the team uses AI tools | `AI-DEVELOPMENT-GUIDE.md` (a map, not a second rulebook) |
