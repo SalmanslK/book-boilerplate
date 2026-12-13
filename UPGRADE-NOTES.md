@@ -4,6 +4,30 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.28** (book plugin v1.0.29): fixes found taking the Book into GitHub projects. `book upgrade --apply` now merges
+the Book's ignore rules into the project's `.gitignore` and creates the folders the release names (`docs/release-notes/`),
+as `book init` does. `book.yml` passes the pull request's number as an argument (`ai-files "<n>"`, never `--number`), and a
+manual run of it checks against the repository's default branch; `book pr-check` and `book ai-files` also read GitHub
+Actions' `GITHUB_REF` and `GITHUB_BASE_REF`. `book ai-files` uses the pull request's own `[ai_files]` while the destination
+names no owner and is not `solo`, so the PR that adds the first owners (or `solo = true`) can pass. `ci-local.sh` runs every
+self-test folder and names each that failed; `book.yml` runs the owner step last, so its failure on a first upgrade PR stops no other
+check, and `book verify` runs `check-workflow.py`; the pre-commit note honours a `solo` the destination does not have yet; the Book's
+self-tests start `git` again when Windows fails to start it. `book upgrade` writes its diff file to `.git/book-upgrade-<version>.diff` (`--diffs <path>` still names another), not the temporary folder; `devtools/README.md` has *The pull request description* (the project's own copy: take it from the skeleton by hand). `book upgrade --apply` writes text files with LF on Windows too; `book config <key>` prints a list one per line; `book verify` asks for `[ai_files]` owners on GitHub as on Bitbucket, and the upgrade report names a `factory.toml` comment that still says `book pr whoami` is Bitbucket-only (correct it by hand: each owner runs it on GitHub too). The github pack's own self-test and *Turning CI on* test no longer fail in a
+project (they skip outside the template): a project that marked `test_book.py` an accepted difference for them can drop
+that. The github workflow uses `actions/checkout@v5` and `actions/setup-python@v6`. The AI guide's *Which docs skill* table
+names every skill. A 1.7 project upgrades with `book upgrade --apply`, then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.29` by hand.
+- **`check-workflow.py` reads only `[checks] workflow_files`** (default `.github/workflows/book.yml`, the Book's own).
+  A project that keeps its own `ci.yml` beside `book.yml` needs nothing: it is not read. To hold it to a time limit on every
+  job and no bare `push`, list it: `workflow_files = [".github/workflows/book.yml", ".github/workflows/ci.yml"]`. A project
+  that edited the script to read only `book.yml` takes the Book's again. A project on a 1.7.25 to 1.7.27 workflow takes the
+  new `book.yml` (or keeps its own and changes `--number "<n>"` to `"<n>"`, and `github.base_ref` to a variable with
+  the default branch as its fallback).
+- `AI-DEVELOPMENT-GUIDE.md` is the project's own file: add the six rows the table lacked (`baseline`, `outline-api`,
+  `progress`, `release-notes`, `sync-sources`, `sync-threads`) if it kept its copy.
+- `[ai_files]` `owners`: each `name` is that person's `git config user.name` (any case), which the pre-commit note compares;
+  `account_id` is what CI trusts.
+
 **1.7.27** (book plugin v1.0.28): `book init` takes `code_dirs` (a list of folders from the repository root; `["src"]`
 when left out), and for any other answer writes `[plans] code_paths` and `[impact] source_roots` in `factory.toml`, so a
 project whose code is not under `src/` has branches tied to plans and `book impact` reading the right folders. No change
@@ -48,6 +72,9 @@ belong to every Book: `docs/release-notes/` and its owner row move from the fe-g
 build's file is `<env>-build-<n>.md` (`qa`, `uat`, `prod`; `qa-build-<n>.md` stays the QA form). A 1.7 project
 upgrades with `book upgrade --apply`, then by hand:
 - One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.26` by hand.
+- Two files a project owns are not changed by an upgrade, so take what applies from the template's skeletons by hand:
+  `AI-DEVELOPMENT-GUIDE.md` (the release-notes skill, `book pr` on GitHub, the docs-skill table) and `devtools/README.md`
+  (the `book pr` and release-notes sections).
 - A project on GitHub adds `"github"` to `[book] packs`, and `book upgrade --apply` writes
   `.github/workflows/book.yml` (a project that keeps its own workflow lists the file under `[book] declined`). It
   adds its stack's build and test steps after the Book's, and turns on branch protection and CODEOWNERS for the

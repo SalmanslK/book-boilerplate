@@ -16,17 +16,20 @@ jobs:
   book:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # A pull request's destination; a manual run (workflow_dispatch) has none, so the repository's default branch.
+      BASE: ${{ github.base_ref || github.event.repository.default_branch }}
     steps:
       # The checks compare with the destination branch, so the whole history: a shallow clone can miss the
       # merge base, and then they could not check.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Fetch the destination branch
-        run: git fetch --quiet origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}"
+        run: git fetch --quiet origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
       - name: The Book keeps its rules
         run: |
           python devtools/checks/check-book.py
@@ -36,21 +39,15 @@ jobs:
       - name: Nothing private is tracked or added
         run: |
           python devtools/checks/check-private-data.py --tracked
-          python devtools/checks/check-private-data.py --commits "origin/${{ github.base_ref }}..HEAD" --accepted-from "origin/${{ github.base_ref }}"
+          python devtools/checks/check-private-data.py --commits "origin/$BASE..HEAD" --accepted-from "origin/$BASE"
       - name: Protected paths and commit messages
         run: |
-          python devtools/checks/check-protected-paths.py --base "origin/${{ github.base_ref }}"
-          python devtools/checks/check-commit-msg.py --commits "origin/${{ github.base_ref }}..HEAD"
-      - name: Files that steer the AI are an owner's, or an owner approved them
-        # Reads the PR's reviews and commits; a re-run after the owner's approval is how it turns green.
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python devtools/book.py ai-files --number "${{ github.event.pull_request.number }}"
-        if: github.event_name == 'pull_request'
+          python devtools/checks/check-protected-paths.py --base "origin/$BASE"
+          python devtools/checks/check-commit-msg.py --commits "origin/$BASE..HEAD"
       - name: Every job has a time limit and none runs on every push
         run: python devtools/checks/check-workflow.py
       - name: A branch that changes code is tied to a plan
-        run: python devtools/book.py plan-check --base "origin/${{ github.base_ref }}"
+        run: python devtools/book.py plan-check --base "origin/$BASE"
       - name: The self-tests
         run: |
           python devtools/checks/run-self-tests.py devtools/factory/hooks
@@ -61,5 +58,13 @@ jobs:
         # Read-only: Actions' own token, never printed. It is a bot's, so it only reads.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python devtools/book.py pr-check --number "${{ github.event.pull_request.number }}"
+        run: python devtools/book.py pr-check "${{ github.event.pull_request.number }}"
+        if: github.event_name == 'pull_request'
+      # Last on purpose: it fails until an owner approves, and a failed step stops the ones after it, so the
+      # other checks must already have run (Book D191).
+      - name: Files that steer the AI are an owner's, or an owner approved them
+        # Reads the PR's reviews and commits; a re-run after the owner's approval is how it turns green.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python devtools/book.py ai-files "${{ github.event.pull_request.number }}"
         if: github.event_name == 'pull_request'

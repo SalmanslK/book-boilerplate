@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-Every GitHub Actions job has a time limit, and no workflow runs on every push.
+Every job of the Book's GitHub Actions workflow has a time limit, and it does not run on every push.
 
 A job with no `timeout-minutes` waits out GitHub's six-hour limit when it stalls, and a runner billed by the
 minute bills all of it. A bare `push:` trigger runs the whole workflow on every push to every branch; the Book's
 workflow runs on a pull request, and a branch is checked before it with `devtools/checks/ci-local.sh`. So each
-`.github/workflows/*.yml` must hold:
+workflow file this holds to it must have:
 
 - every job names `timeout-minutes`, at most 120;
 - no `push:` trigger without a `branches:` or `tags:` filter beneath it.
 
     python devtools/checks/check-workflow.py [path ...]
+
+With no path it reads `[checks] workflow_files` (default: `.github/workflows/book.yml`, the Book's own). A project's
+own workflow (a `ci.yml` that runs on push, a deploy workflow) is the project's: it is read only when it is listed there.
 
 The files are read as text: the checks use the standard library only, and PyYAML is not in it. A job whose
 shape this cannot read fails, rather than passing unread.
@@ -23,6 +26,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_MINUTES = 120
+DEFAULT_FILES = [".github/workflows/book.yml"]
+
+
+def workflow_files(root: Path) -> list[Path]:
+    """`[checks] workflow_files`, merged over the Book's defaults; the Book's own workflow when it cannot be read."""
+    factory = root / "devtools" / "factory"
+    listed: list[str] = list(DEFAULT_FILES)
+    if (factory / "book_config.py").is_file():
+        sys.path.insert(0, str(factory))
+        try:
+            import book_config
+            listed = [str(f) for f in (book_config.load(root).get("checks") or {}).get("workflow_files", listed)]
+        except (ImportError, OSError, ValueError):
+            pass
+    return [root / rel for rel in listed if (root / rel).is_file()]
 
 
 def indent(line: str) -> int:
@@ -70,9 +88,9 @@ def problems(text: str, name: str = "workflow") -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    paths = [Path(a) for a in args] or sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    paths = [Path(a) for a in args] or workflow_files(ROOT)
     if not paths:
-        print("check-workflow: no .github/workflows file, so there is nothing to check.")
+        print("check-workflow: no workflow file in [checks] workflow_files, so there is nothing to check.")
         return 0
     failures = []
     for path in paths:

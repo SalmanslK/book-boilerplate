@@ -135,6 +135,9 @@ self_tests = ["devtools/factory/hooks", "devtools/factory", "devtools/checks", "
 fix_id = '\b[DQ]\d+\b'
 # The CI files check-rules.py and check-pipeline.py read.
 ci_files = []
+# The GitHub workflow files check-workflow.py holds to a time limit on every job and no bare `push` trigger: the
+# Book's own. A project's own workflow (a `ci.yml` that runs on push) is its own: add it here to opt it in.
+workflow_files = [".github/workflows/book.yml"]
 
 # A pull request that changes one passes `book ai-files` only when an owner made it, or an owner approved it
 # after its latest commit. The owners are the project's: [ai_files] owners in factory.toml.

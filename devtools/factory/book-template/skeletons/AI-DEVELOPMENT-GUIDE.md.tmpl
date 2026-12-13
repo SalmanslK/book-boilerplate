@@ -30,6 +30,12 @@ pack, and stop elsewhere. `.claude/skills/` holds only this project's own skills
 | `/book:flow` | which skills a situation needs, in order ← its recipe | Lists the 18 recipes, or walks one; stops at each approval |
 | `/book:check-guides` (fe-guides pack) | the FE guides ↔ the contracts, the source and the ledgers | Reports before changing |
 | `/book:publish-guides` (fe-guides pack) | the FE team's Drive copy ← the merged guides | Updates each Doc in place; never deletes |
+| `/book:baseline` | the missing owner documents ← the FSD, else the code | Writes only what is absent or a skeleton; shows each for approval |
+| `/book:outline-api` | a plan's §6 API ← the wireframes and the FSD | Writes the draft; stops for agreement |
+| `/book:progress` | plans and `project.md` ← what merged | Lands through a pull request |
+| `/book:release-notes` | a build's notes ← what merged for that environment | Writes on approval |
+| `/book:sync-sources` | the whole Book ← new client requirements | Runs the skills above in order; stops at each approval |
+| `/book:sync-threads` | the FSD's comment threads ← the Book's open questions | Changes nothing before approval |
 | `/book:release-notes` | a build's notes for one environment ← what merged since that environment's last build | Drafts, writes on approval |
 | `/book:deploy` (deploy pack) | DEV or QA ← a branch, gated and smoke-tested | DEV and QA only; reverts only on the person's answer |
 

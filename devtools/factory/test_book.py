@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import sys
 import tempfile
 import tomllib
@@ -235,8 +236,20 @@ class FakeRunner:
         return 0, ""
 
 
+def run_git(args, **kwargs):
+    """`git` as the tests run it. On Windows with many tests at once a git process sometimes fails to start (an
+    OSError, not a git error); it passes on a rerun, so start it again, a few times (Book D193)."""
+    for attempt in range(4):
+        try:
+            return subprocess.run(["git", *args], **kwargs)
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(0.25 * (attempt + 1))
+
+
 def git(root: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    run_git(args, cwd=root, check=True, capture_output=True)
 
 
 class BookCase(unittest.TestCase):
@@ -336,7 +349,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.27"}}
+        version = {"book": {"book_version": "1.7.28"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1349,7 +1362,8 @@ class ArchiveFiles(unittest.TestCase):
 class CiWording(unittest.TestCase):
     def test_no_rule_or_message_calls_ci_suspended(self):
         root = HERE.parents[1]
-        for rel in (".claude/book/rules.md", "devtools/README.md", "devtools/factory/factory.py"):
+        for rel in (".claude/book/rules.md", "devtools/factory/factory.py") + (
+                ("devtools/README.md",) if is_template_source() else ()):
             self.assertNotIn("suspended", (root / rel).read_text(encoding="utf-8").lower(), rel)
 
     def test_the_tooling_readme_says_how_to_turn_ci_on(self):
@@ -2136,6 +2150,36 @@ class Upgrade(unittest.TestCase):
         for rel in ("docs/project.md", "requirements/read-me.txt", "devtools/factory/factory.toml"):
             self.assertNotIn(rel, report)
 
+    def test_apply_writes_text_files_with_lf_though_the_template_checkout_holds_crlf(self):
+        # Book D197: a Windows clone of the template has CRLF; upgrade --apply wrote it as it found it, and git warned.
+        (self.template / "devtools/checks/tool.py").write_bytes(b"print('Widget tool, v3')\r\nprint('two')\r\n")
+        self.release("1.2.0", {})
+        (self.template / "devtools/checks/tool.py").write_bytes(b"print('Widget tool, v3')\r\nprint('two')\r\n")
+        self.upgrade(apply=True)
+        written = (self.target / "devtools/checks/tool.py").read_bytes()
+        self.assertEqual(written, b"print('Acme tool, v3')\nprint('two')\n")
+
+    def test_a_comment_saying_whoami_is_bitbucket_only_is_named_and_empty_owners_on_github(self):
+        # Book D199: QuietTV's factory.toml said so; 1.7.25 made it untrue and nothing flagged it.
+        folder = self.base / "stale"
+        (folder / "devtools/factory").mkdir(parents=True)
+        (folder / book.CONFIG_RELATIVE).write_text(
+            "[ai_files]\n# `book pr whoami` does not work on GitHub, only Bitbucket.\nowners = []\n", encoding="utf-8")
+        config = {"book": {"packs": ["github"]}, "ai_files": {"owners": []}}
+        notes = "\n".join(book.stale_advice_notes(folder, config))
+        self.assertIn("is for Bitbucket only", notes)
+        self.assertIn("owners is empty on a GitHub Book", notes)
+        self.assertEqual(book.stale_advice_notes(folder, {"book": {"packs": ["github"]},
+                                                          "ai_files": {"solo": True}})[1:], [])
+
+    def test_merge_gitignore_takes_a_path_given_as_a_string(self):
+        # Book D195: run by hand with a str it crashed on `.read_bytes`.
+        ignore = self.base / "ignore-me"
+        ignore.write_text("bin/\n", encoding="utf-8", newline="\n")
+        line = book.merge_gitignore(str(ignore), "# The Book's block\n__pycache__/\n")
+        self.assertEqual(line.status, book.UPDATED)
+        self.assertIn("__pycache__/", ignore.read_text(encoding="utf-8"))
+
     def test_the_default_diffs_file_is_one_per_checkout_and_the_header_names_it(self):
         # Book D87: two checkouts with the same folder name once wrote the same file in the temporary folder.
         text, ok = book.upgrade(self.target, book.load_target_config(self.target), self.manifest(), self.template,
@@ -2143,11 +2187,16 @@ class Upgrade(unittest.TestCase):
         self.assertTrue(ok)
         head = text.splitlines()[0]
         self.assertIn("report only, nothing written in the project", head)
-        where = Path(head.split("; the BEHIND and NEW diffs are written to ", 1)[1])
-        self.addCleanup(where.unlink, missing_ok=True)
-        self.assertTrue(where.is_file())
-        unique = hashlib.sha256(str(self.target.resolve()).encode("utf-8")).hexdigest()[:8]
-        self.assertEqual(where.name, f"book-upgrade-{self.target.name}-{unique}-1.1.0.diff")
+        # Book D194: inside the checkout's .git, named from the project's root: no temporary folder, no home path.
+        shown = head.split("; the BEHIND and NEW diffs are written to ", 1)[1]
+        self.assertEqual(shown, ".git/book-upgrade-1.1.0.diff")
+        self.assertTrue((self.target / shown).is_file())
+        self.assertNotIn(str(Path.home()), text)
+        # Asked for elsewhere, it goes there.
+        elsewhere = self.base / "mine.diff"
+        book.upgrade(self.target, book.load_target_config(self.target), self.manifest(), self.template,
+                     False, book.real_runner, elsewhere)
+        self.assertTrue(elsewhere.is_file())
 
     def test_an_unchanged_template_copy_file_the_template_dropped_is_removed_by_apply(self):
         # Book D79: nothing reads the project's copy of the template, so an unchanged dropped file is no decision.
@@ -2163,6 +2212,29 @@ class Upgrade(unittest.TestCase):
         staged = subprocess.run(["git", "diff", "--cached", "--name-status"], cwd=self.target, capture_output=True,
                                 text=True).stdout
         self.assertIn(f"D\t{rel}", staged)
+
+    def test_apply_merges_the_ignore_rules_and_creates_the_folders_a_release_adds(self):
+        # Book D188, Book D189: only init did either, so a project upgraded to 1.7.x lacked the block and docs/release-notes/.
+        self.release("1.2.0", {"devtools/factory/book-template/skeletons/gitignore.tmpl":
+                               "# The Book's block\n__pycache__/\n.env*\n"})
+        manifest_path = self.template / "devtools/factory/book-template/manifest.toml"
+        text = manifest_path.read_text(encoding="utf-8")
+        text = text.replace('version = "1.2.0"\n', 'version = "1.2.0"\nfolders = ["docs/release-notes/"]\n', 1)
+        manifest_path.write_text(text + '".gitignore" = "gitignore.tmpl"\n', encoding="utf-8", newline="\n")
+        self.write(self.target, ".gitignore", "bin/\n")
+        git(self.target, "add", "-A")
+        git(self.target, "commit", "-q", "-m", "The project's own ignore file")
+        self.upgrade(apply=True)
+        ignore = self.read(".gitignore")
+        self.assertTrue(ignore.startswith("bin/\n"), "the project's own lines stay first")
+        self.assertIn(book.GITIGNORE_BEGIN, ignore)
+        self.assertIn("__pycache__/", ignore)
+        self.assertTrue((self.target / "docs/release-notes/.gitkeep").is_file())
+        staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=self.target, capture_output=True,
+                                text=True).stdout.split()
+        self.assertIn("docs/release-notes/.gitkeep", staged)
+        self.upgrade(apply=True)
+        self.assertEqual(self.read(".gitignore").count(book.GITIGNORE_BEGIN), 1, "a second apply adds no second block")
 
     def test_apply_updates_only_what_the_project_did_not_change_and_bumps_the_version(self):
         config_before = self.read("devtools/factory/factory.toml")
@@ -2705,7 +2777,14 @@ class TheRealTemplate(unittest.TestCase):
                             "check-private-data.py --tracked", "check-protected-paths.py", "check-commit-msg.py",
                             "plan-check", "book.py pr-check"):
                 self.assertIn(command, workflow, command)
-            self.assertIn("book.py ai-files --number", workflow)
+            self.assertIn('book.py ai-files "${{ github.event.pull_request.number }}"', workflow)  # a positional, never --number (Book D184)
+            self.assertNotIn("--number", workflow)
+            # A manual run has no pull request, so no base_ref: the destination is one variable with a fallback (Book D186).
+            self.assertEqual(workflow.count("github.base_ref"), 1)
+            # The owner step fails until an owner approves, and a failed step stops the rest: it is the last (Book D191).
+            names = [line for line in workflow.splitlines() if line.startswith("      - name:")]
+            self.assertIn("Files that steer the AI", names[-1])
+            self.assertIn("github.event.repository.default_branch", workflow)
             # The branch rules need a token that can change them: a person runs that read-back, not CI.
             self.assertNotIn("book.py protection", workflow)
             self.assertEqual(book_config.load(target)["checks"]["ci_files"], [".github/workflows/book.yml"])
@@ -2893,6 +2972,10 @@ if not is_template_source():
     # These two install from this repository as the source; only the boilerplate's own files can be.
     del TheRealTemplate.test_every_path_the_manifest_names_exists
     del TheRealTemplate.test_init_installs_each_stack_and_pack_from_the_real_template
+    del TheRealTemplate.test_the_github_pack_installs_a_workflow_that_runs_the_books_checks
+    del TheRealTemplate.test_release_notes_belong_to_every_book
+    # A project's devtools/README.md is its own, filled from the skeleton and never refreshed by an upgrade (Book D190).
+    del CiWording.test_the_tooling_readme_says_how_to_turn_ci_on
     # A project's devtools/README.md is its own, filled from the skeleton.
     del TheRealTemplate.test_the_devtools_readme_skeleton_keeps_step_with_the_live_copy
     # About the template's own copy list: a project's book-template is a copy it never installs from (Book D145).

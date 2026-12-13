@@ -64,6 +64,8 @@ drive_folder_id = "{{fe_drive_folder_id}}"
 
 [ai_files]
 # One { name, account_id } per owner — each owner runs `book pr whoami` and gives their id.
+# `account_id` is what CI and the pull request check trust. `name` is only the owner's own `git config user.name`
+# (any case): the pre-commit note compares the two to say "an owner" or "not an owner", and decides nothing.
 owners = [
 {{owners_toml}}
 ]

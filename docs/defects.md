@@ -212,3 +212,22 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D178** — a search could print the closed history (docs/archive) into the session. Fixed in v1.7.24.
 - **D179** — a session never loaded project.md's status. Fixed in v1.7.24.
 - **D180** — nothing refused feature code tied to no plan. Fixed in v1.7.24.
+- **D181** — the github pack's own self-test and the release-notes install test installed from the repository they ran in, so they failed in every project; they skip outside the template. Fixed in v1.7.28.
+- **D182** — `check-workflow.py` read every `.github/workflows` file, so a project's own `ci.yml` failed it with no way to exclude it; it reads `[checks] workflow_files` (default `book.yml`). Fixed in v1.7.28.
+- **D183** — `book ai-files` read `[ai_files]` from the destination once it had the section, even with no owner, so the PR that added the first owners (or `solo`) could never pass. Fixed in v1.7.28.
+- **D184** — `book.yml` passed the PR number as `--number`, which `ai-files` and `pr-check` do not take, and a test held the wrong form. Fixed in v1.7.28.
+- **D185** — `ci-local.sh` stopped at the first failing self-test folder, hiding the others. Fixed in v1.7.28.
+- **D186** — a manual run of `book.yml` had no `github.base_ref`, so it could not name the destination branch. Fixed in v1.7.28.
+- **D187** — the PR-number hints named only Bitbucket and the wrong flag; GitHub's `GITHUB_REF` and `GITHUB_BASE_REF` are read. Fixed in v1.7.28.
+- **D188** — `book upgrade --apply` did not merge the Book's `.gitignore` block, as `book init` does. Fixed in v1.7.28.
+- **D189** — `book upgrade --apply` did not create a folder a release adds (`docs/release-notes/`), and verify failed without it. Fixed in v1.7.28.
+- **D190** — the *Turning CI on* test read a project's own `devtools/README.md`, which an upgrade never refreshes, so it failed after every upgrade. Fixed in v1.7.28.
+- **D191** — in `book.yml` the owner step ran before the others and, failing on a first upgrade PR, stopped them; it is the last step, and `book verify` runs `check-workflow.py` where the github pack installed it. Fixed in v1.7.28.
+- **D192** — the pre-commit note ignored `[ai_files] solo` until it reached the destination branch, so it kept saying the committer was not an owner; the branch's own `solo` counts there (CI still reads the destination's). Fixed in v1.7.28.
+- **D193** — on Windows the self-tests sometimes failed when many ran at once, because a `git` process failed to start; the test helpers start it again, a few times. Fixed in v1.7.28.
+- **D194** — `book upgrade` wrote its BEHIND and NEW diffs to the system temporary folder, a path with the home folder in it; the default is `.git/book-upgrade-<version>.diff`, named from the project's root, and `--diffs <path>` still wins. Fixed in v1.7.28.
+- **D195** — `merge_gitignore` crashed when given its path as a string; it takes either, and verify's `.gitignore` line names `book upgrade --apply` as the fix. Fixed in v1.7.28.
+- **D196** — nothing documented what `book pr-check` needs in a description (a Summary and a Test plan heading, an Effort line); `devtools/README.md` and its skeleton now say. Fixed in v1.7.28.
+- **D197** — on Windows `book upgrade --apply` wrote the template's CRLF into text files, so git warned on each; text files are written with LF (the `.ps1`, `.bat` and `.cmd` scripts keep theirs). Fixed in v1.7.28.
+- **D198** — `book config` refused a list such as `protected_branches`; a list of plain values prints one per line (a table still needs `--json`). Fixed in v1.7.28.
+- **D199** — nothing flagged advice in a project's own `factory.toml` that 1.7.25 made untrue (`book pr whoami` is Bitbucket-only), and `book verify` never asked for `[ai_files]` owners on GitHub; the upgrade names such a comment and an empty owners list on a GitHub Book, and verify asks for the owners there. Fixed in v1.7.28.

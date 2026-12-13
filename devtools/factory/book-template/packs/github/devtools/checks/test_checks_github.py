@@ -62,6 +62,38 @@ class WorkflowTests(unittest.TestCase):
             self.skipTest("this project keeps its own workflow")
         self.assertEqual(check_workflow.problems(workflow.read_text(encoding="utf-8"), "book.yml"), [])
 
+    def test_with_no_argument_the_books_workflow_is_checked_and_a_projects_own_only_when_listed(self):
+        # A project's own ci.yml sits beside book.yml (Book D182): it is the project's, so it is read only when
+        # `[checks] workflow_files` lists it. The pre-commit hook and the Book's workflow run this with no argument.
+        folder = Path(__import__("tempfile").mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        (folder / ".github/workflows").mkdir(parents=True)
+        (folder / ".github/workflows/book.yml").write_text(GOOD, encoding="utf-8")
+        (folder / ".github/workflows/ci.yml").write_text(GOOD.replace("    timeout-minutes: 20\n", ""), encoding="utf-8")
+        was, check_workflow.ROOT = check_workflow.ROOT, folder
+        try:
+            code, out = run_main(check_workflow.main, [])
+        finally:
+            check_workflow.ROOT = was
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 workflow file(s)", out)
+        self.assertEqual(
+            [p.name for p in check_workflow.workflow_files(folder)], ["book.yml"])
+        # Listed, the project's own workflow is held to the same limits.
+        factory = HERE.parents[1] / "devtools" / "factory"
+        (folder / "devtools/factory").mkdir(parents=True)
+        for name in ("book_config.py", "book-defaults.toml"):
+            (folder / "devtools/factory" / name).write_bytes((factory / name).read_bytes())
+        (folder / "devtools/factory/factory.toml").write_text(
+            '[checks]\nworkflow_files = [".github/workflows/book.yml", ".github/workflows/ci.yml"]\n', encoding="utf-8")
+        was, check_workflow.ROOT = check_workflow.ROOT, folder
+        try:
+            code, out = run_main(check_workflow.main, [])
+        finally:
+            check_workflow.ROOT = was
+        self.assertEqual(code, 1, out)
+        self.assertIn("ci.yml: job `book` has no `timeout-minutes`", out)
+
     def test_the_command_reports_and_exits(self):
         folder = Path(__import__("tempfile").mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))

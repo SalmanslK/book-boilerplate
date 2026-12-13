@@ -1626,10 +1626,24 @@ def command_protection(root: Path, config: Config, args: argparse.Namespace) -> 
     return "\n".join(lines), not (args.check and missing)
 
 
+def pr_number_from(args: argparse.Namespace) -> int:
+    """The pull request named on the command line, else the one this CI run is for: Bitbucket's `BITBUCKET_PR_ID`,
+    or GitHub Actions' `GITHUB_REF` (`refs/pull/<n>/merge`). 0 when there is none (Book D187)."""
+    named = getattr(args, "number", 0) or 0
+    if named:
+        return int(named)
+    from_bitbucket = os.environ.get("BITBUCKET_PR_ID", "")
+    if from_bitbucket.isdigit():
+        return int(from_bitbucket)
+    from_github = re.match(r"refs/pull/(\d+)/", os.environ.get("GITHUB_REF", ""))
+    return int(from_github.group(1)) if from_github else 0
+
+
 def command_pr_check(root: Path, config: Config, args: argparse.Namespace) -> tuple[str, bool]:
-    number = args.number or int(os.environ.get("BITBUCKET_PR_ID", "0") or 0)
+    number = pr_number_from(args)
     if not number:
-        raise FactoryError("Name the PR with --number, or run inside a Bitbucket pull-request pipeline (BITBUCKET_PR_ID).")
+        raise FactoryError("Name the PR: `book pr-check <number>`, or run inside a pull-request pipeline "
+                           "(Bitbucket sets BITBUCKET_PR_ID; GitHub Actions' pull_request event sets GITHUB_REF).")
     try:
         pull_request = pr_client(root).pull_request(number)
     except HOST_ERRORS as error:
@@ -1644,8 +1658,8 @@ def ai_files_settings(root: Path, config: Config, destination: str) -> tuple[dic
     """
     `[ai_files]` as the destination branch has it, never as the pull request does: a PR that added
     its author to `owners`, or narrowed `paths`, would otherwise approve itself.
-    Only before the destination has the section at all — the PR that brings it — is the branch's own
-    used, and the step says so.
+    Only while the destination names nobody — no owners and not `solo`, the PR that brings the first — is the
+    branch's own used, and the step says so: with no owner there, nobody could approve anyway (Book D183).
     """
     # The destination's own settings, merged over the defaults as that branch holds them.
     try:
@@ -1654,7 +1668,7 @@ def ai_files_settings(root: Path, config: Config, destination: str) -> tuple[dic
         raise FactoryError(f"origin/{destination}'s factory.toml (or a Book defaults file there) could not be read "
                            f"({error}): fetch origin/{destination}, and check the file is valid TOML.") from None
     settings = (held or {}).get("ai_files")
-    if settings and settings.get("owners") is not None:
+    if settings and (settings.get("owners") or settings.get("solo")):
         return settings, ""
     return (config.raw.get("ai_files") or {},
             f" (origin/{destination} has no [ai_files] yet, so this branch's own list was used)")
@@ -1833,8 +1847,10 @@ def ai_files_staged(root: Path, config: Config) -> tuple[str, bool]:
     """
     destination = config.raw["base_ref"].removeprefix("origin/")
     settings, source = ai_files_settings(root, config, destination)
-    if settings.get("solo"):
-        return "", True  # one person: no second reviewer to ask for, and the commit says nothing about one
+    # One person: no second reviewer to ask for. The branch's own `solo` counts here (Book D192): this note only
+    # warns, so it can take the branch's word; `book ai-files` in CI still reads the destination's.
+    if settings.get("solo") or (config.raw.get("ai_files") or {}).get("solo"):
+        return "", True
     staged = git_strict(root, "diff", "--cached", "--no-renames", "--name-only").splitlines()
     touched = [path for path in staged if is_ai_file(path, settings)]
     if not touched:
@@ -1875,7 +1891,8 @@ def command_ai_files(root: Path, config: Config, args: argparse.Namespace) -> tu
             return ai_files_line(root, config, base.removeprefix("origin/")), True
         except FactoryError as error:
             return f"Could not list the files that steer the AI: {error}", False
-    destination = os.environ.get("BITBUCKET_PR_DESTINATION_BRANCH") or config.raw["base_ref"].removeprefix("origin/")
+    destination = (os.environ.get("BITBUCKET_PR_DESTINATION_BRANCH") or os.environ.get("GITHUB_BASE_REF")
+                   or config.raw["base_ref"].removeprefix("origin/"))
     settings, source = ai_files_settings(root, config, destination)
     if settings.get("solo"):
         return "Solo project ([ai_files] solo): no second reviewer is asked for.", True
@@ -1889,7 +1906,7 @@ def command_ai_files(root: Path, config: Config, args: argparse.Namespace) -> tu
     if not touched:
         return f"No file that steers the AI changed{source}.", True
     listing = ", ".join(touched[:8]) + (f" and {len(touched) - 8} more" if len(touched) > 8 else "")
-    number = args.number or int(os.environ.get("BITBUCKET_PR_ID", "0") or 0)
+    number = pr_number_from(args)
     if not number:
         return (f"{len(touched)} file(s) that steer the AI changed ({listing}): {who} must approve the pull "
                 f"request{source}."), False
@@ -2224,8 +2241,8 @@ def command_config(root: Path, config: Config | None, args: argparse.Namespace) 
     One value of the repository's settings - its factory.toml merged over the Book's defaults - by dotted key,
     for a script or a skill (Publish-FeGuidesToDrive.ps1 reads `fe_guides.drive_folder_id`), so the value
     keeps one owner and no second TOML parser. The private settings are never merged in, so none of them can
-    be printed. A string, number or boolean prints as it is; with `--json` any value prints as JSON, a list or
-    a table included. Without `--json` a table or a list is refused. With no key, `--json` prints the whole
+    be printed. A string, number or boolean prints as it is, a list of them one per line; with `--json` any value prints as
+    JSON, a table included. Without `--json` a table, or a list of tables, is refused. With no key, `--json` prints the whole
     merged settings; without `--json` a missing key is refused.
     """
     if tomllib is None:
@@ -2244,8 +2261,12 @@ def command_config(root: Path, config: Config | None, args: argparse.Namespace) 
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, list) and all(isinstance(item, (str, int, float)) and not isinstance(item, bool)
+                                       for item in value):
+        return "\n".join(str(item) for item in value)  # Book D198: one per line; empty prints nothing
     if not isinstance(value, (str, int, float)):
-        raise FactoryError(f"{args.key} in {CONFIG_RELATIVE} is a table or a list; name one value.")
+        raise FactoryError(f"{args.key} in {CONFIG_RELATIVE} is a table or a list of tables; name one value, "
+                           "or add --json.")
     return str(value)
 
 

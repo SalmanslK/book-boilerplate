@@ -86,6 +86,21 @@ checks, the self-tests over `[commands] self_tests`, then `[commands] build`, `t
 (an empty command is `N/A`, never `PASS`), and prints a *Local CI* section to paste into the pull
 request. `book pr open` refuses a commit without its PASS.
 
+### The pull request description
+
+`book pr open` and `book pr-check` (and CI's description step) read the description, not the title. It needs, each
+on its own line:
+
+- a `## Summary` heading (or `**Summary**`);
+- a `## Test plan` heading (or `**Test plan**`);
+- an Effort line: `**Effort:** 3 hours, 1 review round` (or `Effort: ...`, or an `## Effort` heading with the text
+  under it): the time from starting the work to opening the PR, and the review rounds;
+- a Jira-tracked branch (`fix/PROJ-310-slug`) also `## Dev testing & notes for FE/QA`;
+- while CI is not live (`[local_ci] required`), the `## Local CI` section `ci-local.sh` prints, a PASS for the head commit;
+- when the PR changes files that steer the AI, an `AI files:` line naming them (the Local CI section carries it).
+
+`/book:ship` drafts all of this; `book pr-check <number>` reads it back and lists what is missing.
+
 ### Turning CI on
 
 A Book starts with CI off (`[local_ci] required = true`): the local run above is the gate, and the pull request

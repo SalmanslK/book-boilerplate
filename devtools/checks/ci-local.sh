@@ -235,6 +235,8 @@ if { [ -z "$carried" ] && [ -n "$tooling_changed" ]; } || printf '%s\n' "$delta"
         | $py -c 'import json, sys; print("\n".join(json.load(sys.stdin)))' | tr -d '\r')" \
         || fail "book config --json commands.self_tests - the folders whose self-tests run"
     [ -n "$folders" ] || fail "[commands] self_tests names no folder: the self-tests would not run"
+    # Every folder runs, a failure in one included: stopping at the first hides whether the others pass (Book D185).
+    failed_folders=""
     for folder in $folders; do
         name="$(printf '%s' "$folder" | tr '/' '-')"
         if $py devtools/checks/run-self-tests.py "$folder" > "$work/self-tests-$name.txt" 2>&1; then
@@ -242,9 +244,10 @@ if { [ -z "$carried" ] && [ -n "$tooling_changed" ]; } || printf '%s\n' "$delta"
             echo "Self-tests $folder: $(grep -E '^Ran [0-9]+' "$work/self-tests-$name.txt" | tail -n 1)" >> "$summary"
         else
             cat "$work/self-tests-$name.txt"
-            fail "self-tests in $folder"
+            failed_folders="$failed_folders $folder"
         fi
     done
+    [ -z "$failed_folders" ] || fail "self-tests in${failed_folders} (every folder ran)"
 fi
 
 # The stack's commands. Empty = N/A (the stack has none), said so in the summary, never "passed".
