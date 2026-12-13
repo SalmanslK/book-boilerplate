@@ -115,9 +115,12 @@ Runner = Callable[[list[str], Path, int], tuple[int, str]]
 
 def real_runner(command: list[str], cwd: Path, timeout: int) -> tuple[int, str]:
     # verify writes nothing, not even __pycache__; and a child's output is read as UTF-8 on every machine.
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    # GIT_TERMINAL_PROMPT / GCM_INTERACTIVE: a git child that wants a credential fails at once instead of waiting
+    # on a prompt nobody sees, which is how `verify` hung once (Book D201).
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", GIT_TERMINAL_PROMPT="0",
+               GCM_INTERACTIVE="never")
     done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=timeout, env=env)
+                          errors="replace", timeout=timeout, env=env, stdin=subprocess.DEVNULL)
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
@@ -2178,6 +2181,7 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
     notes += plugin
     notes += fe_guides_notes(target, config)
     notes += stale_advice_notes(target, config)
+    notes += stale_guard_path_notes(target, config)
     notes += pack_skeleton_notes(target, manifest, packs, skipped_skeletons(config),
                                  substitutions(manifest, params))
     notes += deploy_notes(config)
@@ -2233,10 +2237,11 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
     if routine:
         # One file per checkout: two with the same folder name never share it.
         unique = hashlib.sha256(str(target.resolve()).encode("utf-8")).hexdigest()[:8]
-        git_dir = target / ".git"
-        # Inside the checkout's own .git (never tracked, one per checkout): a path the report can name from the
-        # project's root, with no home folder in it (Book D194). A worktree's .git is a file: the temporary folder.
-        default = (git_dir / f"book-upgrade-{new_version}.diff" if git_dir.is_dir()
+        # Inside the checkout's own git directory (never tracked, one per checkout, a worktree's included): a
+        # path the report can name from the project's root, with no home folder in it (Book D194, Book D200). Only
+        # when git cannot say where it is, the temporary folder.
+        code, where_git = run(["git", "rev-parse", "--git-path", f"book-upgrade-{new_version}.diff"], target, 30)
+        default = ((target / where_git.strip().splitlines()[-1]) if code == 0 and where_git.strip()
                    else Path(tempfile.gettempdir()) / f"book-upgrade-{target.name}-{unique}-{new_version}.diff")
         where = diffs_path or default
         shown = (where.relative_to(target.resolve()).as_posix() if where.resolve().is_relative_to(target.resolve())
@@ -2303,9 +2308,10 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
             # The installed version could not be rebuilt, so the files that differ were kept (UNKNOWN): the version
             # and the lock stay, or the next run would take those old files for the project's own changes (Book D136).
             out += ["", f"Updated {len(written)} (left unstaged: review them with `git diff`, then stage them), created {len(created)} (staged); {CONFIG_RELATIVE} book_version "
-                    f"stays {installed} and the lock is not written: the installed version could not be rebuilt. Run "
-                    f"again from a git clone of the template that holds tag v{installed} (a copy or an archive has "
-                    "no tags). Commit the updated and the created files together."]
+                    f"stays {installed} and the lock is not written: the installed version could not be rebuilt. Fetch "
+                    f"its tag into the template checkout first (`git -C <template> fetch --quiet --depth 1 <the "
+                    f"template's URL> tag v{installed}`; a copy or an archive has no tags), then run --apply "
+                    "again. Commit the updated and the created files together."]
         elif not installed:
             # No installed version, so nothing was compared: stamping the new one would take every kept (UNKNOWN)
             # file for the project's own change on the next run (Book D157).
@@ -2534,23 +2540,48 @@ def fe_guides_notes(target: Path, config: dict) -> list[str]:
             "project's reason, otherwise give them a guide"]
 
 
+def stale_guard_path_notes(target: Path, config: dict) -> list[str]:
+    """
+    Book D214: `[guard] applied` and `never_by_hand` hold the paths a first install wrote (a .NET project's
+    migrations). In a project with no such folder they guard nothing, and the upgrade never rewrites factory.toml,
+    so name them for a person to remove. Only a path whose literal folder, up to its first wildcard, is absent.
+    """
+    guard = config.get("guard") or {}
+    gone: list[str] = []
+    for key in ("applied", "never_by_hand"):
+        for pattern in guard.get(key) or []:
+            literal = re.split(r"[*?\[]", str(pattern), 1)[0]
+            folder = literal if literal.endswith("/") else literal.rsplit("/", 1)[0] + "/" if "/" in literal else ""
+            if folder and not (target / folder).is_dir():
+                gone.append(f"{key} = {pattern}")
+    if not gone:
+        return []
+    return [f"{CONFIRM} {CONFIG_RELATIVE} [guard]: {len(gone)} path(s) name a folder this project does not have "
+            f"({'; '.join(gone[:3])}{' ...' if len(gone) > 3 else ''}): they protect nothing. If the project is not .NET "
+            "they came from its first install: remove them."]
+
+
 def stale_advice_notes(target: Path, config: dict) -> list[str]:
     """
     Book D199: the upgrade never writes factory.toml, so a comment there that says `book pr whoami` is Bitbucket-only
     (true before 1.7.25) stays. Named for a person to fix, with the empty owners list on a GitHub Book.
     """
     notes: list[str] = []
-    try:
-        text = (target / CONFIG_RELATIVE).read_text(encoding="utf-8")
-    except OSError:
-        return notes
-    stale = [i for i, line in enumerate(text.splitlines(), 1)
-             if line.lstrip().startswith("#") and "whoami" in line and re.search(r"bitbucket", line, re.I)
-             and re.search(r"only|not|n't|cannot|no ", line, re.I)]
-    if stale:
-        notes.append(f"{CONFIRM} {CONFIG_RELATIVE} line {', '.join(map(str, stale[:3]))}: a comment says `book pr whoami` "
-                     "is for Bitbucket only. It works on GitHub since 1.7.25 (each owner runs it and gives the id): "
-                     "correct the comment, and fill [ai_files] owners.")
+    # The settings file's comments, and the two files a project owns and an upgrade never refreshes (Book D212).
+    for rel, comments_only in ((CONFIG_RELATIVE, True), ("AI-DEVELOPMENT-GUIDE.md", False), ("devtools/README.md", False)):
+        try:
+            text = (target / rel).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        stale = [i for i, line in enumerate(text.splitlines(), 1)
+                 if (line.lstrip().startswith("#") or not comments_only)
+                 and re.search(r"whoami|`book pr|pr-check|pr open", line) and re.search(r"bitbucket", line, re.I)
+                 and re.search(r"only|not |n't|cannot|\(Bitbucket\)", line, re.I)
+                 and not re.search(r"bitbucket (or|and|/) github|github (or|and|/) bitbucket|either host", line, re.I)]
+        if stale:
+            notes.append(f"{CONFIRM} {rel} line {', '.join(map(str, stale[:3]))}: it says `book pr` is for Bitbucket only. "
+                         "It works on GitHub since 1.7.25 (each owner runs `book pr whoami` and gives the id): correct "
+                         "the line" + (", and fill [ai_files] owners." if comments_only else "."))
     packs = (config.get("book") or {}).get("packs") or []
     ai = config.get("ai_files") or {}
     if "github" in packs and not ai.get("solo") and not [o for o in ai.get("owners") or []

@@ -1152,6 +1152,17 @@ class RepositoryTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"BITBUCKET_BRANCH": "feature/x"}):
             self.assertEqual(self.factory("plan-check", "--base", "origin/dev")[0], 1)
 
+    def test_plan_check_reads_githubs_head_ref_for_a_pull_request_checked_out_detached(self):
+        # Book D213: GitHub checks a pull request out as a detached merge commit; its branch is GITHUB_HEAD_REF.
+        self.planned_branch("feature/x", {"src/X.cs": "x\n"})
+        git(self.root, "checkout", "-q", "--detach")
+        with mock.patch.dict(os.environ, {"BITBUCKET_BRANCH": "", "GITHUB_HEAD_REF": "fix/D12-x"}):
+            self.assertEqual(self.factory("plan-check", "--base", "origin/dev")[0], 0)
+        with mock.patch.dict(os.environ, {"BITBUCKET_BRANCH": "", "GITHUB_HEAD_REF": ""}):
+            code, out = self.factory("plan-check", "--base", "origin/dev")
+        self.assertEqual(code, 1, out)
+        self.assertIn("GITHUB_HEAD_REF", out)
+
     def test_plan_check_cannot_judge_a_detached_head_or_a_missing_base_or_a_bad_setting(self):
         self.planned_branch("feature/x", {"src/X.cs": "x\n"})
         git(self.root, "checkout", "-q", "--detach")

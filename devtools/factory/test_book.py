@@ -349,7 +349,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.28"}}
+        version = {"book": {"book_version": "1.7.29"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -1359,6 +1359,16 @@ class ArchiveFiles(unittest.TestCase):
         self.assertTrue(all(skeletons[rel] == "archive.md.tmpl" for rel in others))
 
 
+class AiGuideTable(unittest.TestCase):
+    def test_no_skill_is_listed_twice_in_the_which_docs_skill_table(self):
+        # Book D202: the table named /book:release-notes twice.
+        for rel in ("AI-DEVELOPMENT-GUIDE.md", "devtools/factory/book-template/skeletons/AI-DEVELOPMENT-GUIDE.md.tmpl"):
+            text = (HERE.parents[1] / rel).read_text(encoding="utf-8")
+            table = text.split("### Which docs skill", 1)[1].split("###", 1)[0]
+            rows = [line.split("|")[1].strip() for line in table.splitlines() if line.startswith("| `/book:")]
+            self.assertEqual(sorted(set(r for r in rows if rows.count(r) > 1)), [], rel)
+
+
 class CiWording(unittest.TestCase):
     def test_no_rule_or_message_calls_ci_suspended(self):
         root = HERE.parents[1]
@@ -2167,10 +2177,45 @@ class Upgrade(unittest.TestCase):
             "[ai_files]\n# `book pr whoami` does not work on GitHub, only Bitbucket.\nowners = []\n", encoding="utf-8")
         config = {"book": {"packs": ["github"]}, "ai_files": {"owners": []}}
         notes = "\n".join(book.stale_advice_notes(folder, config))
-        self.assertIn("is for Bitbucket only", notes)
+        self.assertIn("is for Bitbucket only", notes)  # the factory.toml comment
         self.assertIn("owners is empty on a GitHub Book", notes)
         self.assertEqual(book.stale_advice_notes(folder, {"book": {"packs": ["github"]},
                                                           "ai_files": {"solo": True}})[1:], [])
+        # Book D212: the project's own guide and README are read too, not only factory.toml.
+        (folder / "devtools").mkdir(exist_ok=True)
+        (folder / "AI-DEVELOPMENT-GUIDE.md").write_text(
+            "| `/book:peer-review` | reviews a PR, posts with `book pr` (Bitbucket only) |\n", encoding="utf-8")
+        (folder / "devtools/README.md").write_text(
+            "| `pr open` / `pr-check` / `pr whoami` | The Git host (Bitbucket or GitHub): open a PR |\n", encoding="utf-8")
+        notes = "\n".join(book.stale_advice_notes(folder, {"book": {"packs": []}, "ai_files": {"solo": True}}))
+        self.assertIn("AI-DEVELOPMENT-GUIDE.md line 1", notes)
+        self.assertNotIn("devtools/README.md", notes, "a line that names GitHub is current")
+
+    def test_the_default_diffs_file_is_in_a_worktrees_git_directory_not_the_temporary_folder(self):
+        # Book D200: a worktree's .git is a file, so the 1.7.28 default fell back to the temporary folder.
+        git(self.target, "add", "-A")
+        git(self.target, "commit", "-q", "-m", "Keep the project's edits")
+        worktree = self.base / "wt"
+        git(self.target, "worktree", "add", "-q", "--detach", str(worktree))
+        text, ok = book.upgrade(worktree, book.load_target_config(worktree), self.manifest(), self.template,
+                                False, book.real_runner, None)
+        self.assertTrue(ok)
+        shown = text.splitlines()[0].split("; the BEHIND and NEW diffs are written to ", 1)[1]
+        self.assertIn(".git", Path(shown).parts, shown)  # the git directory, not the temporary-folder default
+        self.assertTrue(shown.endswith("book-upgrade-1.1.0.diff"), shown)
+        self.assertTrue((worktree / shown).is_file() or Path(shown).is_file(), shown)
+
+    def test_guard_paths_for_folders_the_project_does_not_have_are_named(self):
+        # Book D214: a non-.NET project kept the migration paths its first install wrote.
+        folder = self.base / "guards"
+        (folder / "src").mkdir(parents=True)
+        config = {"guard": {"applied": ["src/App.Persistence/Migrations/*.cs"],
+                            "never_by_hand": ["src/App.Persistence/Migrations/*ModelSnapshot.cs", "src/*.cs"]}}
+        notes = "\n".join(book.stale_guard_path_notes(folder, config))
+        self.assertIn("2 path(s)", notes)
+        self.assertIn("Migrations/*.cs", notes)
+        (folder / "src/App.Persistence/Migrations").mkdir(parents=True)
+        self.assertEqual(book.stale_guard_path_notes(folder, config), [], "the folder exists: nothing to name")
 
     def test_merge_gitignore_takes_a_path_given_as_a_string(self):
         # Book D195: run by hand with a str it crashed on `.read_bytes`.

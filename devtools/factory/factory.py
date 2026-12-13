@@ -1729,10 +1729,14 @@ def plan_problems(root: Path, config: Config, destination: str, branch: str = ""
     base. A branch with no code change passes.
     """
     settings = plan_settings(config)
-    branch = branch or os.environ.get("BITBUCKET_BRANCH") or current_branch(root)
+    # A pull request build names its branch in its own variable: Bitbucket's BITBUCKET_BRANCH, GitHub's
+    # GITHUB_HEAD_REF (GitHub checks a pull request out as a detached merge commit, Book D213).
+    branch = (branch or os.environ.get("BITBUCKET_BRANCH") or os.environ.get("GITHUB_HEAD_REF")
+              or current_branch(root))
     if branch in ("", "HEAD"):
         raise FactoryError("no branch name (a detached HEAD), so whether the branch needs a plan is unknown. "
-                           "Check out the branch, or set BITBUCKET_BRANCH, and run again.")
+                           "Check out the branch, or set BITBUCKET_BRANCH (Bitbucket) or GITHUB_HEAD_REF (GitHub), "
+                           "and run again.")
     if any(glob_match(branch, pattern) for pattern in settings["exempt_branches"]):
         return []
     protected = config.raw.get("protected_branches") or []

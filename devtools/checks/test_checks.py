@@ -300,8 +300,9 @@ class CommitMessageRangeTests(RepoTestCase):
         self.repo.commit(message)
         return self.repo.git("rev-parse", "HEAD").strip()
 
-    def run_ci(self, revisions: str = "main..HEAD", branch: str = "chore/x") -> subprocess.CompletedProcess:
-        env = {**os.environ, "BITBUCKET_BRANCH": branch}
+    def run_ci(self, revisions: str = "main..HEAD", branch: str = "chore/x",
+               variable: str = "BITBUCKET_BRANCH") -> subprocess.CompletedProcess:
+        env = {**os.environ, "BITBUCKET_BRANCH": "", "GITHUB_HEAD_REF": "", variable: branch}
         return subprocess.run([sys.executable, str(HERE / "check-commit-msg.py"), "--commits", revisions],
                               cwd=self.repo.root, env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace")
@@ -318,6 +319,12 @@ class CommitMessageRangeTests(RepoTestCase):
         self.commit_with_the_rule("Add the widget")
         done = self.run_ci()
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_github_pull_request_build_names_its_branch_in_github_head_ref(self):
+        # Book D213: a detached checkout has no branch; without GITHUB_HEAD_REF the fix-branch id rule is off.
+        self.commit_with_the_rule("Fix the login")
+        self.assertEqual(self.run_ci(branch="fix/login", variable="GITHUB_HEAD_REF").returncode, 1)
+        self.assertEqual(self.run_ci(branch="chore/login", variable="GITHUB_HEAD_REF").returncode, 0)
 
     def test_a_bad_message_in_the_range_fails_naming_its_commit(self):
         self.commit_with_the_rule("Add the widget")
@@ -2806,6 +2813,18 @@ class SelfTestRunnerTests(unittest.TestCase):
         code, output = self.run_runner({"test_a.py": crashing})
         self.assertEqual(code, 1, output)
         self.assertIn("FAILED", output)
+        # Book D211: a shard that never finished is said to be cut off, not reported as a test that failed.
+        self.assertIn("INTERRUPTED: shard", output)
+        self.assertIn("not a test that failed", output)
+
+    def test_alive_knows_this_process_and_not_a_gone_one(self):
+        # Book D210: a shard stops when its runner is gone; it asks this, and os.kill(pid, 0) would end a process on Windows.
+        runner = load("run-self-tests")
+        self.assertTrue(runner.alive(os.getpid()))
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        self.assertFalse(runner.alive(gone.pid))
+        self.assertFalse(runner.alive(0))
 
     def test_a_module_that_cannot_import_fails_the_run(self):
         code, output = self.run_runner({"test_a.py": self.PASSING, "test_b.py": "import no_such_module_here\n"})

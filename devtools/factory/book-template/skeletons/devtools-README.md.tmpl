@@ -131,7 +131,7 @@ description carries its PASS. Once a runner exists, switch the host's CI on and 
 | `book defects classify` | Proposes each open defect's Type and Source from its old Class and Found by; `--apply` writes the columns |
 | `impact` / `review-scope` | What a change reaches (modules, tests, docs, risk tier); which review checklist parts it needs |
 | `reviewed READY` | Records `/book:self-review`'s verdict for the commit, inside `.git` |
-| `pr open` / `pr-check` / `pr whoami` | The Git host (Bitbucket): open a pull request in the person's name, read back its description |
+| `pr open` / `pr-check` / `pr whoami` | The Git host (Bitbucket or GitHub): open a pull request in the person's name, read back its description |
 | `plan-check [--base origin/<branch>]` | A branch that changes code (`[plans] code_paths`) is tied to a plan: it changes one, names it in a commit, or carries a Jira key a plan lists; `fix/`, `chore/` and the other `exempt_branches` need none, nor a promotion (Book D180). The local CI runs it and `pr open` refuses a branch it fails |
 | `ai-files` | A pull request that changes the files that steer the AI was made or approved by an owner |
 | `protection --check` | The live branch restrictions against `[protection]` |
@@ -157,7 +157,7 @@ makes it a warning. `[book] declined` never names a defaults file or a `.claude/
 guard's lists and the common rules come from them, so such an entry fails check-book and is not honoured.
 
 Each command that talks to a service holds the credential inside its own process; a session never sees it.
-Without a Bitbucket remote the host commands report `N/A`, never `OK`.
+Without a Bitbucket or GitHub remote the host commands report `N/A`, never `OK`.
 
 ## `factory/hooks/` — the guard
 

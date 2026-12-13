@@ -51,6 +51,7 @@ Python 3, standard library only.
 from __future__ import annotations
 
 import platform
+import os
 import re
 import subprocess
 import sys
@@ -80,8 +81,15 @@ class GitFailed(Exception):
 
 def git(*args: str, root: Path = ROOT, allowed: tuple[int, ...] = (0,)) -> str:
     # quotePath off: a non-ASCII path arrives as itself; a path git still quotes is unquoted below.
-    done = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True,
-                          text=True, encoding="utf-8", errors="replace")
+    # No stdin and a time limit: a git that waits (a credential prompt, a lock) fails the check instead of hanging
+    # it, and a failed check passes nothing as clean (Book D201).
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    try:
+        done = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, env=env,
+                              timeout=300)
+    except subprocess.TimeoutExpired:
+        raise GitFailed(f"`git {' '.join(args)}` did not answer in 300 seconds") from None
     if done.returncode not in allowed:
         raise GitFailed(f"`git {' '.join(args)}` failed ({done.returncode}): {done.stderr.strip()}")
     return done.stdout

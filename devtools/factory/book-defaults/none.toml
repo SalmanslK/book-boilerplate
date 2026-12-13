@@ -17,6 +17,11 @@ match = ["docs/*", "*.md"]
 not_applicable = ["B0"]
 
 [[review_scope.rows]]
+row = "Tooling (`devtools/`, `.claude/`, `.githooks/`, `.github/`, CI)"
+match = ["devtools/*", ".claude/*", ".githooks/*", ".github/*", "bitbucket-pipelines.yml"]
+not_applicable = []  # B0 is the only dimension, and it applies: the guard and the checks run on every tool call
+
+[[review_scope.rows]]
 row = "`requirements/**`"
 match = ["requirements/*"]
 not_applicable = ["B0"]

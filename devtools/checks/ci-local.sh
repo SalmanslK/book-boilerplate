@@ -36,6 +36,20 @@ work="$(git rev-parse --git-path ci-local)"
 marker="$(git rev-parse --git-path factory-local-ci)"
 counts="$marker.summary"
 summary="$work/summary.txt"
+# One run at a time per checkout: a second one cannot move the first's folder (a bare "Permission denied" on Windows).
+# Say which run holds it (Book D210). The pid file is removed when this run ends, however it ends.
+lock="$work.pid"
+if [ -f "$lock" ]; then
+    other="$(cat "$lock" 2>/dev/null || true)"
+    if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
+        echo "Another ci-local.sh run (process $other) is using $work."
+        echo "Wait for it, or stop it (kill $other) and run this again. Nothing was changed."
+        exit 2
+    fi
+fi
+echo "$$" > "$lock"
+trap 'rm -f "$lock"' EXIT
+trap 'exit 130' INT TERM
 rm -rf "$work.previous"
 if [ -d "$work" ]; then mv "$work" "$work.previous"; fi
 mkdir -p "$work"

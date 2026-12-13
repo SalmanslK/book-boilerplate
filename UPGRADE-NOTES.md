@@ -4,6 +4,23 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.29** (book plugin v1.0.30): fixes from upgrading the first projects to 1.7.28. `book upgrade` writes its diff file to the checkout's git directory in a worktree too; every git child the Book starts fails at once rather than wait for a credential prompt (`book verify` hung once); the AI guide's skill table lists `/book:release-notes` once; and `/book:upgrade` fetches the installed release's tag with the template, so `--apply` records the new version the first time. `ci-local.sh` names the run that holds its folder instead of failing with "Permission denied", and the test runner stops its workers when it is stopped and says `INTERRUPTED` for a run that was cut off; the upgrade report also names a line in the project's own AI guide or tooling README that still says `book pr` is Bitbucket-only. **`book plan-check` read only Bitbucket's branch variable, so GitHub's `book` check failed on every pull request: it reads `GITHUB_HEAD_REF` now (no change to `book.yml`).** A non-.NET project's `[guard] applied` and `never_by_hand` may still hold migration paths its first install wrote: the upgrade report names them, and a person removes them. A 1.7 project upgrades with `book upgrade --apply`, then by hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.30` by hand.
+- A project whose own `AI-DEVELOPMENT-GUIDE.md` lists `/book:release-notes` twice deletes the old row, the one marked
+  `(fe-guides pack)`: release notes belong to every Book since 1.7.25.
+- **The two files a project owns and the upgrade never refreshes**, `AI-DEVELOPMENT-GUIDE.md` and `devtools/README.md`:
+  compare each with its skeleton (`devtools/factory/book-template/skeletons/AI-DEVELOPMENT-GUIDE.md.tmpl`,
+  `devtools-README.md.tmpl`) and take what 1.7.25 to 1.7.29 changed: the whole *Which docs skill* table (a row for every skill),
+  `book pr` and `book pr-check` on GitHub as well as Bitbucket (the README's `pr open` row says "Bitbucket or GitHub"),
+  *Turning CI on*, and *The pull request description*. Two more lines changed in the same files: the AI guide's *Old names*
+  table (`/release-notes` now reads `/book:release-notes`, with no "(fe-guides pack)"), and the README's packs line (`/book:release-notes`
+  "applies in every Book", not only with the fe-guides pack) and its `Without a Bitbucket or GitHub remote` sentence.
+- **The owners comment in `factory.toml`**: an upgrade never writes that file, so the new comment does not arrive. Add it
+  above `[ai_files] owners`: `# account_id is what CI and the pull request check trust. name is only the owner's own
+  git config user.name (any case): the pre-commit note compares the two to say "an owner" or "not an owner", and decides nothing.`
+- A stack-free Book (`stack = "none"`): `book review-scope` now places tooling paths (`devtools/`, `.claude/`, `.githooks/`,
+  `.github/`); nothing to do by hand.
+
 **1.7.28** (book plugin v1.0.29): fixes found taking the Book into GitHub projects. `book upgrade --apply` now merges
 the Book's ignore rules into the project's `.gitignore` and creates the folders the release names (`docs/release-notes/`),
 as `book init` does. `book.yml` passes the pull request's number as an argument (`ai-files "<n>"`, never `--number`), and a

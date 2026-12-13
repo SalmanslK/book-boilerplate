@@ -205,7 +205,9 @@ def main() -> int:
     """
     sys.stderr.reconfigure(encoding="utf-8")
     if len(sys.argv) == 3 and sys.argv[1] == "--commits":
-        current = os.environ.get("BITBUCKET_BRANCH") or branch()
+        # A pull request build is a detached checkout on both hosts: its branch is in the host's own variable
+        # (Bitbucket's BITBUCKET_BRANCH, GitHub's GITHUB_HEAD_REF), or the fix-branch id rule would quietly switch off.
+        current = os.environ.get("BITBUCKET_BRANCH") or os.environ.get("GITHUB_HEAD_REF") or branch()
         failed = 0
         for sha in commits_to_judge(sys.argv[2]):
             logged = subprocess.run(["git", "log", "-1", "--format=%B", sha], capture_output=True, text=True,

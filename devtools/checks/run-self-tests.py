@@ -30,6 +30,41 @@ import unittest
 DEFAULT_WORKERS = 4
 
 
+def alive(pid: int) -> bool:
+    """Whether a process is still running. Not os.kill(pid, 0): on Windows any signal but Ctrl-C ends the process."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def exit_when_orphaned(parent: int) -> None:
+    """A shard whose runner is gone (stopped, closed, killed) stops too, instead of running on alone (Book D210)."""
+    import threading
+
+    def watch() -> None:
+        while alive(parent):
+            time.sleep(2)
+        os._exit(143)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def flatten(suite: unittest.TestSuite):
     for item in suite:
         if isinstance(item, unittest.TestSuite):
@@ -44,8 +79,10 @@ def discover(folder: str) -> list[unittest.TestCase]:
     return sorted(flatten(suite), key=lambda test: test.id())
 
 
-def work(folder: str, shard: int, workers: int) -> int:
+def work(folder: str, shard: int, workers: int, parent: int = 0) -> int:
     """One shard: every `workers`-th test of the sorted list, run in this process."""
+    if parent:
+        exit_when_orphaned(parent)
     tests = discover(folder)
     suite = unittest.TestSuite(test for index, test in enumerate(tests) if index % workers == shard)
     return 0 if unittest.TextTestRunner(verbosity=0).run(suite).wasSuccessful() else 1
@@ -75,12 +112,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("folder", nargs="?", help="the folder to run; with none, every [commands] self_tests folder")
     parser.add_argument("--workers", type=int, default=min(DEFAULT_WORKERS, os.cpu_count() or 1))
     parser.add_argument("--shard", type=int)
+    parser.add_argument("--parent", type=int, default=0, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.folder is None and args.shard is None:
         return run_configured(args.workers)
     folder = os.path.abspath(args.folder)
     if args.shard is not None:
-        return work(folder, args.shard, args.workers)
+        return work(folder, args.shard, args.workers, args.parent)
 
     started = time.perf_counter()
     expected = len(discover(folder))
@@ -88,21 +126,42 @@ def main(argv: list[str]) -> int:
         print(f"Ran 0 tests: discovery found none in {folder}.")
         return 1
     shards = [subprocess.Popen([sys.executable, os.path.abspath(__file__), folder, "--workers", str(args.workers),
-                                "--shard", str(shard)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True)
+                                "--shard", str(shard), "--parent", str(os.getpid())], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
               for shard in range(args.workers)]
-    ran, skipped, failed = 0, 0, False
-    for shard in shards:
-        output = shard.communicate()[0]
-        counted = re.search(r"^Ran (\d+) tests? in", output, re.M)
-        skips = re.search(r"skipped=(\d+)", output)
-        ran += int(counted.group(1)) if counted else 0
-        skipped += int(skips.group(1)) if skips else 0
-        if shard.returncode != 0 or not counted:
-            failed = True
-            print(output)
+    ran, skipped, failed, cut_off = 0, 0, False, []
+    try:
+        for index, shard in enumerate(shards):
+            output = shard.communicate()[0]
+            counted = re.search(r"^Ran (\d+) tests? in", output, re.M)
+            skips = re.search(r"skipped=(\d+)", output)
+            ran += int(counted.group(1)) if counted else 0
+            skipped += int(skips.group(1)) if skips else 0
+            if not counted:
+                # No "Ran N tests" line: the shard never finished (stopped, crashed, killed), which says nothing of
+                # the tests it had not reached. Not a test failure (Book D211).
+                cut_off.append((index, shard.returncode))
+                failed = True
+            elif shard.returncode != 0:
+                failed = True
+                print(output)
+    except KeyboardInterrupt:
+        print("\nINTERRUPTED: stopped before every test ran; this says nothing of the tests that had not run.")
+        return 130
+    finally:
+        for shard in shards:  # never leave a shard running behind the runner
+            if shard.poll() is None:
+                shard.terminate()
+        for shard in shards:
+            try:
+                shard.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                shard.kill()
+    for index, code in cut_off:
+        print(f"INTERRUPTED: shard {index} stopped without finishing (exit code {code}); it was cut off, "
+              "not a test that failed. Run again.")
     elapsed = time.perf_counter() - started
-    if ran != expected:
+    if ran != expected and not cut_off:
         print(f"Ran {ran} tests, but discovery found {expected}: a shard did not run its tests.")
         failed = True
     if skipped:

@@ -251,6 +251,14 @@ class TheTemplatesDefaults(unittest.TestCase):
                 scope = tomllib.loads(path.read_text(encoding="utf-8"))["review_scope"]
                 self.assertTrue(scope["dimensions"] and scope["rows"] and scope["always"])
 
+    def test_a_stack_free_book_places_tooling_paths(self):
+        # Book D207: no row placed devtools/, .claude/, .githooks/ or .github/ on stack "none".
+        import fnmatch
+        rows = tomllib.loads((HERE / "book-defaults/none.toml").read_text(encoding="utf-8"))["review_scope"]["rows"]
+        for path in ("devtools/checks/x.py", ".claude/skills/a/SKILL.md", ".githooks/pre-commit", ".github/workflows/book.yml"):
+            with self.subTest(path):
+                self.assertTrue(any(fnmatch.fnmatch(path, m) for row in rows for m in row["match"]), path)
+
     def test_the_deploy_rule_is_no_setting(self):
         """DEV and QA are the guard's own code: no defaults file names the environments a deploy may reach."""
         for path in self.files():
@@ -313,15 +321,15 @@ class Drift(unittest.TestCase):
         def git(*args):
             subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
         git("init", "-q")
-        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.28"}})[0], [])
+        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.29"}})[0], [])
         (self.root / book_config.LOCK).unlink()
-        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.28"}}), ([], []),
+        self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.7.29"}}), ([], []),
                          "no commit ever held a lock: the template repository, which records nothing")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(self.files), encoding="utf-8")
         git("add", "-A")
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x")
         (self.root / book_config.LOCK).unlink()
-        problems, _ = book_config.drift(self.root, {"book": {"book_version": "1.7.28"}})
+        problems, _ = book_config.drift(self.root, {"book": {"book_version": "1.7.29"}})
         self.assertTrue(problems and "book-files.lock" in problems[0], problems)
         self.assertEqual(book_config.drift(self.root, {"book": {"book_version": "1.5.1"}}), ([], []),
                          "a Book before 1.6 has no lock")
