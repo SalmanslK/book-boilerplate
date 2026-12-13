@@ -139,6 +139,21 @@ ci_files = []
 # Book's own. A project's own workflow (a `ci.yml` that runs on push) is its own: add it here to opt it in.
 workflow_files = [".github/workflows/book.yml"]
 
+# Where /book:check-permissions finds the code's permission names when the stack is not C# (its default reads
+# `const string X = "module.action"` from the file the generated contracts name). `catalogue` is a file from the
+# repository root; `catalogue_pattern` a regular expression with ONE group that captures each name, for example
+# '"([a-z0-9_]+\.[a-z0-9_.]+)"' for a list of quoted strings. Both empty = the C# default.
+[permissions]
+catalogue = ""
+catalogue_pattern = ""
+
+# What check-book.py proofreads in the live documents (warnings only). `terms` is the project's glossary: each
+# `{ use = "front end", not = ["front-end", "FE"] }` warns where a variant is written. `stale_days`: a "Last
+# checked" or "As of" date older than this warns (0 = off).
+[docs]
+terms = []
+stale_days = 90
+
 # A pull request that changes one passes `book ai-files` only when an owner made it, or an owner approved it
 # after its latest commit. The owners are the project's: [ai_files] owners in factory.toml.
 [ai_files]

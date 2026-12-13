@@ -183,8 +183,7 @@ function Write-StagedGuide {
         return $m.Value
     })
     # Links up into docs/ — defects, project.md, plans — point at the file on the
-    # published branch in Bitbucket. Its heading anchors differ from GitHub-style
-    # ones, so the fragment is dropped here too.
+    # published branch on the Git host. Anchors differ between hosts, so the fragment is dropped.
     $text = [regex]::Replace($text, '\]\(\.\./([A-Za-z0-9._/-]+\.md)(#[^)]*)?\)', {
         param($m)
         return '](' + $script:repoBrowseUrl + '/docs/' + $m.Groups[1].Value + ')'
@@ -252,6 +251,14 @@ function ConvertTo-BrowseUrl {
     if ($url -match '^ssh://(?:[^@/]+@)?([\w.-]+)(?::\d+)?/(.+)$') { return "https://$($Matches[1])/$($Matches[2])" }
     if ($url -match '^https?://(?:[^@/]+@)?([\w.-]+(?::\d+)?)/(.+)$') { return "https://$($Matches[1])/$($Matches[2])" }
     throw "Cannot turn the origin remote into a web address for the Docs' links (it is not https, ssh or git@host:path)."
+}
+
+function Get-BrowseRoot {
+    # Where a file of the repository opens on the Git host: GitHub browses a file at /blob/<ref>/<path>, Bitbucket at
+    # /src/<ref>/<path>. Any other host keeps Bitbucket's form, which is what this script has always written (Book D217).
+    param([string]$BrowseUrl, [string]$Ref)
+    if ($BrowseUrl -match '^https://github\.com/') { return "$BrowseUrl/blob/$Ref" }
+    return "$BrowseUrl/src/$Ref"
 }
 
 function Get-TextFingerprint {
@@ -378,7 +385,7 @@ try {
         elseif ($devHead -and $head -eq $devHead.Trim()) { $baseBranch }
         else { $head }
     $originUrl = ConvertTo-BrowseUrl -Origin (& git remote get-url origin)
-    $script:repoBrowseUrl = "$originUrl/src/$browseRef"
+    $script:repoBrowseUrl = Get-BrowseRoot -BrowseUrl $originUrl -Ref $browseRef
 
     $dirty = & git status --porcelain -- $guidesDir
     if ($dirty) {

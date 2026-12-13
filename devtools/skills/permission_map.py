@@ -14,8 +14,10 @@ It reads three files and writes nothing:
   shorten its siblings (`` `labs.create` / `.edit` ``), list alternatives (`` `certs.<a\\|b>.view` ``) or
   copy a module (`` `places.*` | identical to sites ``). Text after an em dash in a cell is a note and is
   not read. Names may have more than one dot (`inventory.bins.read`).
-- **The code's catalogue** — every `const string X = "module.action"` in the catalogue file. The file is the
-  one the contracts name ("the catalogue is `<path>`"), or --catalogue.
+- **The code's catalogue** — every `const string X = "module.action"` in the catalogue file (C#), or, for another
+  stack, every match of a pattern with one group that captures the name. The file is the one the contracts name
+  ("the catalogue is `<path>`"), `[permissions] catalogue` in factory.toml, or --catalogue; the pattern is
+  `[permissions] catalogue_pattern`, or --catalogue-pattern. A name that is not `module.action` is dropped.
 - **The contracts** — each route's Auth column: `anonymous`, `authenticated`, or the permission(s) its
   request declares. Optional: a stack without generated contracts gets the first comparison only.
 
@@ -116,8 +118,36 @@ def routes(text: str) -> list[tuple[str, str, str, list[str], str]]:
     return found
 
 
-def report(root: Path, plan: Path, contracts: Path, catalogue: Path | None) -> tuple[list[str], int]:
+def code_permissions(text: str, pattern: str = "") -> set[str]:
+    """The permission names the catalogue file holds: C# constants, or what `pattern`'s one group captures."""
+    if not pattern:
+        return set(CONSTANT.findall(text))
+    return {name for name in re.compile(pattern, re.M).findall(text) if isinstance(name, str) and _is_permission(name)}
+
+
+def settings_permissions(root: Path) -> dict:
+    """`[permissions]` as the project's settings hold it; nothing when they cannot be read."""
+    factory = root / "devtools" / "factory"
+    if not (factory / "book_config.py").is_file():
+        return {}
+    sys.path.insert(0, str(factory))
+    try:
+        import book_config
+        return dict(book_config.load(root).get("permissions") or {})
+    except (ImportError, OSError, ValueError):
+        return {}
+    finally:
+        sys.path.remove(str(factory))
+
+
+def report(root: Path, plan: Path, contracts: Path, catalogue: Path | None, pattern: str = "") -> tuple[list[str], int]:
     lines: list[str] = []
+    if pattern:
+        try:
+            if re.compile(pattern).groups != 1:
+                return [f"BLOCKED: catalogue_pattern must have exactly one group (the permission name): {pattern}"], 2
+        except re.error as error:
+            return [f"BLOCKED: catalogue_pattern is not a regular expression ({error}): {pattern}"], 2
     plan_file = root / plan
     if not plan_file.is_file():
         return [f"BLOCKED: no plan at {plan} — the Book keeps the permission catalogue in authorization §2"], 2
@@ -132,7 +162,11 @@ def report(root: Path, plan: Path, contracts: Path, catalogue: Path | None) -> t
         catalogue = Path(named.group(1)) if named else None
     if catalogue is None or not (root / catalogue).is_file():
         return lines + ["BLOCKED: the code's permission catalogue was not found; pass --catalogue <file>"], 2
-    coded = set(CONSTANT.findall((root / catalogue).read_text(encoding="utf-8-sig")))
+    coded = code_permissions((root / catalogue).read_text(encoding="utf-8-sig"), pattern)
+    if not coded:
+        lines.append(f"NOTE: no permission name was read from {catalogue.as_posix()}"
+                     + ("" if pattern else " (only C# `const string X = \"module.action\"` is read: set "
+                        "`[permissions] catalogue_pattern` for another stack)") + ". The code count of 0 means not parsed.")
 
     lines.append(f"Plan {plan.as_posix()}: {len(planned)} permissions. Code {catalogue.as_posix()}: {len(coded)}.")
     lines.append("")
@@ -183,8 +217,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan", type=Path, default=Path("docs/plans/authorization.md"))
     parser.add_argument("--contracts", type=Path, default=Path("docs/api/api-contracts.md"))
     parser.add_argument("--catalogue", type=Path)
+    parser.add_argument("--catalogue-pattern", default="", help="a regex with one group that captures a permission name")
     args = parser.parse_args(argv)
-    lines, code = report(args.root, args.plan, args.contracts, args.catalogue)
+    configured = settings_permissions(args.root)
+    catalogue = args.catalogue or (Path(str(configured["catalogue"])) if configured.get("catalogue") else None)
+    pattern = args.catalogue_pattern or str(configured.get("catalogue_pattern") or "")
+    lines, code = report(args.root, args.plan, args.contracts, catalogue, pattern)
     sys.stdout.reconfigure(encoding="utf-8")
     print("\n".join(lines))
     return code

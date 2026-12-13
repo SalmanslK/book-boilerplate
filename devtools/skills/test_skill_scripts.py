@@ -394,6 +394,17 @@ class DrivePublisherTests(unittest.TestCase):
         done = self.powershell("ConvertTo-BrowseUrl -Origin 'C:/repos/project'")
         self.assertNotEqual(done.returncode, 0, "a local path is no web address: the publish stops")
 
+    def test_a_file_link_follows_the_hosts_own_form(self):
+        # Book D217: GitHub opens a file at /blob/<ref>/..., Bitbucket at /src/<ref>/...; the script wrote /src/ for both.
+        cases = {("https://github.com/ws/repo", "main"): "https://github.com/ws/repo/blob/main",
+                 ("https://github.com/ws/repo", "feature/x"): "https://github.com/ws/repo/blob/feature/x",
+                 ("https://bitbucket.org/ws/repo", "dev"): "https://bitbucket.org/ws/repo/src/dev",
+                 ("https://git.example.com/ws/repo", "dev"): "https://git.example.com/ws/repo/src/dev"}
+        for (url, ref), expected in cases.items():
+            with self.subTest(url=url, ref=ref):
+                done = self.powershell(f"Get-BrowseRoot -BrowseUrl '{url}' -Ref '{ref}'")
+                self.assertEqual(done.stdout.strip(), expected, done.stderr)
+
     def test_a_title_with_a_slash_is_named_as_rclone_names_it(self):
         # A '/' in a guide's title made rclone read a folder; it lists such a Doc with U+FF0F instead.
         # Compared as code points: the console's code page would print U+FF0F back as '/'.

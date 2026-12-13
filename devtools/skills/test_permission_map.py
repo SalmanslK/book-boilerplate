@@ -143,6 +143,42 @@ class PermissionMapTests(unittest.TestCase):
         out, _ = self.run_map(self.project(contracts=CONTRACTS.replace("3 permission-gated", "4 permission-gated")))
         self.assertIn("MISMATCH", out)
 
+    def test_another_stacks_catalogue_is_read_through_a_pattern_with_one_group(self):
+        # Book D216: only C# constants were read, so a Python or TypeScript project got a code count of 0.
+        python_catalogue = 'PERMISSIONS = ["orders.list", "orders.view", "orders.create", "bins.list", "not a permission"]\n'
+        root = self.project(catalogue=python_catalogue, contracts=None)
+        pattern = r'"([a-z0-9_]+\.[a-z0-9_.]+)"'
+        lines, code = permission_map.report(root, Path("docs/plans/authorization.md"), Path("docs/api/api-contracts.md"),
+                                            Path("src/App/Permissions.cs"), pattern)
+        out = "\n".join(lines)
+        self.assertEqual(code, 0, out)
+        self.assertIn("In plan §2, not in the code: bins.delete", out)
+        self.assertNotIn("In the code, not in plan §2: orders", out)
+        self.assertNotIn("not a permission", out)
+        # Without the pattern the same file reads as nothing, and says why.
+        lines, _ = permission_map.report(root, Path("docs/plans/authorization.md"), Path("docs/api/api-contracts.md"),
+                                         Path("src/App/Permissions.cs"))
+        self.assertIn("only C# `const string", "\n".join(lines))
+
+    def test_a_pattern_that_is_not_one_group_blocks(self):
+        root = self.project(contracts=None)
+        for bad in (r"no group", r"(a)(b)", r"(unclosed"):
+            lines, code = permission_map.report(root, Path("docs/plans/authorization.md"),
+                                                Path("docs/api/api-contracts.md"), Path("src/App/Permissions.cs"), bad)
+            self.assertEqual(code, 2, bad)
+            self.assertIn("BLOCKED: catalogue_pattern", lines[0])
+
+    def test_the_settings_name_the_catalogue_and_its_pattern(self):
+        root = self.project(catalogue='X = ["orders.list"]\n', contracts=None)
+        factory = Path(__file__).resolve().parents[1] / "factory"
+        (root / "devtools/factory").mkdir(parents=True)
+        for name in ("book_config.py", "book-defaults.toml"):
+            (root / "devtools/factory" / name).write_bytes((factory / name).read_bytes())
+        (root / "devtools/factory/factory.toml").write_text(
+            '[permissions]\ncatalogue = "src/App/Permissions.cs"\ncatalogue_pattern = \'"([a-z0-9_.]+)"\'\n', encoding="utf-8")
+        self.assertEqual(permission_map.settings_permissions(root)["catalogue"], "src/App/Permissions.cs")
+        self.assertEqual(permission_map.main(["--root", str(root), "--contracts", "none.md"]), 0)
+
     def test_without_contracts_only_the_catalogue_is_compared(self):
         out, code = self.run_map(self.project(contracts=None), catalogue=Path("src/App/Permissions.cs"))
         self.assertEqual(code, 0)

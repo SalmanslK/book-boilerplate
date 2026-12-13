@@ -38,9 +38,12 @@ def configured_base(root: Path) -> str:
 
 
 DEV = configured_base(ROOT)
-# A pull request's merge commit as Bitbucket and as GitHub write it. A squash or rebase leaves none.
+# A pull request's merge commit as Bitbucket and as GitHub write it.
 MERGED = (re.compile(r"^Merged in (?P<branch>\S+) \(pull request #(?P<pr>\d+)\)"),
           re.compile(r"^Merge pull request #(?P<pr>\d+) from [^/\s]+/(?P<branch>\S+)"))
+# A squash merge is one ordinary commit. GitHub ends its subject `(#123)`; Bitbucket writes the "Merged in" line
+# above. A rebase merge keeps each commit's own message and leaves no marker at all (Book D215).
+SQUASHED = re.compile(r"\(#(?P<pr>\d+)\)\s*$")
 def _jira_key() -> str:
     try:
         return str((book_config.load(ROOT).get("jira") or {}).get("project") or "")
@@ -95,16 +98,26 @@ def main() -> int:
     print("| PR | Merged | Branch | Plans changed | Ids | Task rows citing it |")
     print("|---|---|---|---|---|---|")
     count = 0
-    for line in git("log", "--first-parent", "--merges", "--format=%H\t%ad\t%s", "--date=short", span).splitlines():
-        sha, date, subject = line.split("\t", 2)
+    squashed = 0
+    for line in git("log", "--first-parent", "--format=%H\t%P\t%ad\t%s", "--date=short", span).splitlines():
+        sha, parents, date, subject = line.split("\t", 3)
+        is_merge = len(parents.split()) > 1
         m = next(filter(None, (pattern.match(subject) for pattern in MERGED)), None)
-        if not m:
+        if m:
+            pr, branch = m["pr"], m["branch"]
+        elif not is_merge and (squash := SQUASHED.search(subject)):
+            pr, branch = squash["pr"], "(squashed)"
+        else:
             continue
         count += 1
-        pr, branch = m["pr"], m["branch"]
-        files = git("diff", "--name-only", f"{sha}^1", sha).split()
+        if is_merge:
+            files = git("diff", "--name-only", f"{sha}^1", sha).split()
+            messages = git("log", "--format=%s%n%b", f"{sha}^1..{sha}^2")
+        else:  # a squash: the one commit is the whole pull request
+            squashed += 1
+            files = git("diff", "--name-only", f"{sha}^", sha).split() if parents else []
+            messages = git("log", "-1", "--format=%s%n%b", sha)
         plans = sorted(Path(f).name for f in files if f.startswith("docs/plans/") and not Path(f).name.startswith("_"))
-        messages = git("log", "--format=%s%n%b", f"{sha}^1..{sha}^2")
         ids = sorted(set(IDS.findall(branch + "\n" + messages)), key=lambda i: (i[0], int(re.sub(r"\D", "", i))))
         citing = [f"{plan} {r['#']} ({r['Status']})" for plan, rows in tasks.items() for r in rows
                   if re.search(rf"#{pr}\b", r.get("PR", ""))]
@@ -112,6 +125,10 @@ def main() -> int:
               f"{'; '.join(citing) or '**none** — find its task, or say it has none'} |")
     if not count:
         print("| — | | *nothing merged in this span* | | | |")
+    if squashed:
+        print(f"\n{squashed} of these were squash merges, read from the commit's `(#n)` or *Merged in* subject; "
+              "their branch is not recorded.")
+    print("\nA rebase merge leaves no marker, so a pull request merged that way is not listed: take it from the host.")
 
     print("\n## Work branches not merged into dev\n")
     print("A task is `In progress` only with a branch here; a branch quiet for weeks is not progress.\n")

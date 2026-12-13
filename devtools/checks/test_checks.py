@@ -2583,6 +2583,90 @@ class TaskEvidenceTests(RepoTestCase):
         self.assertNotIn("widgets.md 1", rows["#1"], "#12 does not cite #1")
 
 
+class ProofreadTests(RepoTestCase):
+    """check-book.py's proofread: what a script finds exactly in the live documents, as warnings only (Book D218)."""
+
+    def warnings(self, text: str, **kwargs) -> list[str]:
+        self.repo.write("docs/a.md", text)
+        return check_book.proofread_warnings(["docs/a.md"], self.repo.root, **kwargs)
+
+    def test_each_finding_names_its_line(self):
+        found = self.warnings("# Title\n\nThe the rule holds.\n\n#### Skipped\n\nA TODO is left.\n\n```\nthe the\n"
+                              "TODO\n```\n", today=date(2026, 12, 1), terms=[], stale_days=90)
+        text = "\n".join(found)
+        self.assertIn('docs/a.md:3: doubled word "The the"', text)
+        self.assertIn("docs/a.md:5: heading jumps from level 1 to 4", text)
+        self.assertIn("docs/a.md:7: leftover TODO", text)
+        self.assertEqual(len(found), 3, "the fenced lines are never read")
+
+    def test_inline_code_between_two_words_is_not_a_doubled_word(self):
+        self.assertEqual(self.warnings("moving `a` and `b` and `c`, and the rest\n", terms=[], stale_days=0), [])
+
+    def test_that_that_and_had_had_are_allowed(self):
+        self.assertEqual(self.warnings("We knew that that was true; she had had enough.\n", terms=[], stale_days=0), [])
+
+    def test_an_unclosed_fence_and_mixed_line_endings(self):
+        self.repo.root.joinpath("docs").mkdir(exist_ok=True)
+        (self.repo.root / "docs/a.md").write_bytes(b"# T\r\n```\r\ncode\nmore\n")
+        found = check_book.proofread_warnings(["docs/a.md"], self.repo.root, terms=[], stale_days=0)
+        self.assertIn("docs/a.md: mixed line endings (CRLF and LF in one file)", found)
+        self.assertIn("docs/a.md: a code fence is opened and never closed", found)
+
+    def test_an_old_last_checked_date_warns_and_zero_turns_it_off(self):
+        text = "Last checked against the code: 2026-01-01, abc1234.\nAs of 2026-11-30 it holds.\n"
+        found = self.warnings(text, today=date(2026, 12, 1), terms=[], stale_days=90)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("docs/a.md:1:", found[0])
+        self.assertIn("is 334 days old (over 90)", found[0])
+        self.assertEqual(self.warnings(text, today=date(2026, 12, 1), terms=[], stale_days=0), [])
+
+    def test_the_glossary_names_the_variant_and_the_preferred_spelling(self):
+        terms = [{"use": "front end", "not": ["front-end", "FE team"]}, {"use": "x"}, "junk", {"not": ["y"]}]
+        found = self.warnings("The Front-End and the FE team read this; the front end does too.\n", terms=terms,
+                              stale_days=0)
+        self.assertEqual(len(found), 2, found)
+        self.assertTrue(all('this project writes "front end"' in entry for entry in found), found)
+
+    def test_the_settings_are_read_when_none_are_given(self):
+        # [docs] terms and stale_days come from factory.toml merged over the defaults.
+        self.assertEqual(check_book.docs_setting("stale_days", 0), 90)
+        self.assertEqual(check_book.docs_setting("terms", None), [])
+
+    def test_a_finding_never_fails_the_check(self):
+        self.repo.write("docs/a.md", "# T\n\nThe the end TODO\n")
+        code, out = run_main(check_book.main, self.repo.root)
+        self.assertIn("Proofread (a warning, not a failure):", out)
+        self.assertNotIn("Proofread: ", out, "its findings are never counted as problems")
+
+
+class TaskEvidenceSquashTests(RepoTestCase):
+    def test_a_squash_merge_is_read_from_its_subject_and_a_plain_commit_is_not_a_pull_request(self):
+        # Book D215: GitHub's usual squash left no merge commit, so the report came back empty.
+        evidence = load("task-evidence")
+        repo = self.repo
+        repo.write("docs/plans/widgets.md", PLAN.format(rows=OPEN))
+        repo.commit("Plan")
+        repo.write("docs/plans/widgets.md", PLAN.format(rows=OPEN) + "\nTouched.\n")
+        repo.commit("Wire the widget, closes D7 (#41)")
+        repo.write("src/x.txt", "x")
+        repo.commit("A direct commit with no pull request")
+        repo.write("src/y.txt", "y")
+        repo.commit("Merged in fix/Q3-bitbucket-squash (pull request #42)")
+        repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        out = io.StringIO()
+        with mock.patch.object(evidence, "ROOT", repo.root), mock.patch.object(evidence, "DEV", "origin/main"), \
+                mock.patch.object(sys, "argv", ["task-evidence.py", "--all"]), contextlib.redirect_stdout(out):
+            self.assertEqual(evidence.main(), 0)
+        rows = {line.split("|")[1].strip(): line for line in out.getvalue().splitlines()
+                if re.match(r"^\| #\d+ \|", line)}
+        self.assertEqual(set(rows), {"#41", "#42"}, out.getvalue())
+        self.assertIn("widgets.md", rows["#41"])
+        self.assertIn("D7", rows["#41"])
+        self.assertIn("`fix/Q3-bitbucket-squash`", rows["#42"])
+        self.assertIn("2 of these were squash merges", out.getvalue())
+        self.assertIn("A rebase merge leaves no marker", out.getvalue())
+
+
 class TaskRowsKeptTests(RepoTestCase):
     """A task row keeps its number and is never deleted, compared with the base branch (_template.md §9)."""
 

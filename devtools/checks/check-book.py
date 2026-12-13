@@ -58,6 +58,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from datetime import date
 import sys
 from pathlib import Path
 # The settings: factory.toml merged over the Book's defaults (devtools/factory/book_config.py).
@@ -584,6 +585,86 @@ def size_warnings(files: list[str], root: Path = ROOT) -> list[str]:
     return [f"{rel}: {lines:,} lines" for lines, rel in sorted(sizes, reverse=True) if lines > SIZE_WARNING]
 
 
+# ---------------------------------------------------------------- proofread: warnings only, never a failure
+# What a script can see exactly, so /book:check-consistency's prose pass need not spend a model on it (Book D218).
+DOUBLED = re.compile(r"\b([A-Za-z]{2,})\s+\1\b", re.IGNORECASE)
+DOUBLED_OK = {"that", "had"}
+LEFTOVER = re.compile(r"\b(TODO|TBD|FIXME)\b")
+DATED = re.compile(r"(?i)\b(last checked|as of)\b[^\n\d]{0,40}?(\d{4}-\d{2}-\d{2})")
+PROOF_HEADING = re.compile(r"^(#{1,6})\s+\S")
+PROOFREAD_SHOWN = 40
+
+
+def docs_setting(key: str, default, root: Path = ROOT):
+    """One `[docs]` value (the project's glossary `terms`, `stale_days`), or `default`."""
+    try:
+        value = (book_config.load(root).get("docs") or {}).get(key)
+    except (OSError, ImportError, ValueError):
+        value = None
+    return default if value is None else value
+
+
+def glossary_rules(terms) -> list[tuple[str, re.Pattern]]:
+    """`[docs] terms = [{ use = "front end", not = ["front-end", "FE"] }]` as (what to write, a pattern for what not to)."""
+    rules = []
+    for entry in terms if isinstance(terms, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("use"), str):
+            continue
+        for variant in entry.get("not") or []:
+            if isinstance(variant, str) and variant and variant.lower() != entry["use"].lower():
+                rules.append((entry["use"], re.compile(r"(?<![\w-])" + re.escape(variant) + r"(?![\w-])", re.IGNORECASE)))
+    return rules
+
+
+def proofread_warnings(files: list[str], root: Path = ROOT, today: date | None = None, terms=None,
+                       stale_days: int | None = None) -> list[str]:
+    """What a script finds in the live documents' prose: a doubled word, a leftover TODO, an unclosed code fence, a
+    heading that skips a level, mixed line endings, a "Last checked" date older than `[docs] stale_days`, and a variant
+    the project's glossary says not to write. Fenced and inline code are never read."""
+    today = today or date.today()
+    terms = docs_setting("terms", [], root) if terms is None else terms
+    limit = int(docs_setting("stale_days", 90, root)) if stale_days is None else stale_days
+    rules = glossary_rules(terms)
+    found: list[str] = []
+    for rel in files:
+        raw = (root / rel).read_bytes().decode("utf-8", errors="replace")
+        if "\r\n" in raw and re.search(r"(?<!\r)\n", raw):
+            found.append(f"{rel}: mixed line endings (CRLF and LF in one file)")
+        text = raw.replace("\r\n", "\n")
+        if sum(1 for line in text.splitlines() if FENCE.match(line)) % 2:
+            found.append(f"{rel}: a code fence is opened and never closed")
+        level = 0
+        for number, line in unfenced_lines(text):
+            heading = PROOF_HEADING.match(line)
+            if heading:
+                if level and len(heading.group(1)) > level + 1:
+                    found.append(f"{rel}:{number}: heading jumps from level {level} to {len(heading.group(1))}")
+                level = len(heading.group(1))
+        for number, source in unfenced_lines(text):
+            # Inline code becomes a placeholder, not nothing: `a` and `b` must not read as "and and".
+            line = re.sub(r"`[^`]*`", "\x00", source)
+            word = DOUBLED.search(line)
+            if word and word.group(1).lower() not in DOUBLED_OK:
+                found.append(f"{rel}:{number}: doubled word \"{word.group(0)}\"")
+            marker = LEFTOVER.search(line)
+            if marker:
+                found.append(f"{rel}:{number}: leftover {marker.group(1)}")
+            dated = DATED.search(line)
+            if dated and limit > 0:
+                try:
+                    age = (today - date.fromisoformat(dated.group(2))).days
+                except ValueError:
+                    age = 0
+                if age > limit:
+                    found.append(f"{rel}:{number}: \"{dated.group(1)}\" {dated.group(2)} is {age} days old "
+                                 f"(over {limit}): run the skill that owns this document")
+            for use, pattern in rules:
+                variant = pattern.search(line)
+                if variant:
+                    found.append(f"{rel}:{number}: \"{variant.group(0)}\"; this project writes \"{use}\"")
+    return found
+
+
 def main(root: Path = ROOT) -> int:
     files = tracked_markdown(root)
     failed = False
@@ -628,6 +709,13 @@ def main(root: Path = ROOT) -> int:
         print(f"Size (a warning, not a failure): {len(large)} document(s) over {SIZE_WARNING:,} lines")
         for entry in large:
             print(f"  {entry}")
+    proofread = proofread_warnings(files, root)
+    if proofread:
+        print(f"Proofread (a warning, not a failure): {len(proofread)} finding(s)")
+        for entry in proofread[:PROOFREAD_SHOWN]:
+            print(f"  {entry}")
+        if len(proofread) > PROOFREAD_SHOWN:
+            print(f"  ... and {len(proofread) - PROOFREAD_SHOWN} more")
     print("The book breaks one of its rules." if failed else f"The book keeps its rules ({len(files)} documents).")
     return 1 if failed else 0
 
