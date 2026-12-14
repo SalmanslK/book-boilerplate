@@ -349,7 +349,7 @@ class EachCheck(BookCase):
         files = {"devtools/checks/x.py": b"x = 1\n"}
         self.write("devtools/checks/x.py", "x = 1\n")
         (self.root / book_config.LOCK).write_text(book_config.lock_text(files), encoding="utf-8")
-        version = {"book": {"book_version": "1.7.29"}}
+        version = {"book": {"book_version": "1.7.30"}}
 
         def statuses(extra: dict | None = None) -> list[str]:
             ctx = self.ctx()
@@ -2242,6 +2242,16 @@ class Upgrade(unittest.TestCase):
         book.upgrade(self.target, book.load_target_config(self.target), self.manifest(), self.template,
                      False, book.real_runner, elsewhere)
         self.assertTrue(elsewhere.is_file())
+
+    def test_the_diffs_file_is_named_when_the_target_is_spelled_another_way(self):
+        # Book D215: a target that resolves to another spelling (an 8.3 short name such as SALMAN~1 on Windows,
+        # a symlink, a "..") made the report fail with "is not in the subpath" instead of naming the diff file.
+        spelled = self.base / "target" / ".." / "target"
+        text, ok = book.upgrade(spelled, book.load_target_config(spelled), self.manifest(), self.template,
+                                False, book.real_runner, None)
+        self.assertTrue(ok)
+        shown = text.splitlines()[0].split("; the BEHIND and NEW diffs are written to ", 1)[1]
+        self.assertEqual(shown, ".git/book-upgrade-1.1.0.diff")
 
     def test_an_unchanged_template_copy_file_the_template_dropped_is_removed_by_apply(self):
         # Book D79: nothing reads the project's copy of the template, so an unchanged dropped file is no decision.

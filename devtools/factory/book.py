@@ -2244,7 +2244,8 @@ def upgrade(target: Path, config: dict, manifest: dict, template_root: Path, app
         default = ((target / where_git.strip().splitlines()[-1]) if code == 0 and where_git.strip()
                    else Path(tempfile.gettempdir()) / f"book-upgrade-{target.name}-{unique}-{new_version}.diff")
         where = diffs_path or default
-        shown = (where.relative_to(target.resolve()).as_posix() if where.resolve().is_relative_to(target.resolve())
+        shown = (where.resolve().relative_to(target.resolve()).as_posix()
+                 if where.resolve().is_relative_to(target.resolve())
                  else str(where))
         try:
             where.write_text("".join(routine), encoding="utf-8", newline="\n")
