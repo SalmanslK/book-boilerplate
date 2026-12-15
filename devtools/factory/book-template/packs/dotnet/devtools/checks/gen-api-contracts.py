@@ -130,17 +130,6 @@ FRAMEWORK_RESPONSE_TYPES = {"ProblemDetails", "ValidationProblemDetails", "HttpV
 WRAPPER_TYPES = {"List", "IEnumerable", "IReadOnlyList", "IReadOnlyCollection", "ICollection", "IList", "Dictionary",
                  "IDictionary", "IReadOnlyDictionary", "Task", "Nullable", "IAsyncEnumerable"}
 
-STATUS_NAMES = {
-    "Status200OK": 200, "Status201Created": 201, "Status202Accepted": 202,
-    "Status204NoContent": 204, "Status400BadRequest": 400, "Status401Unauthorized": 401,
-    "Status403Forbidden": 403, "Status404NotFound": 404, "Status409Conflict": 409,
-    "Status410Gone": 410, "Status413PayloadTooLarge": 413,
-    "Status415UnsupportedMediaType": 415, "Status422UnprocessableEntity": 422,
-    "Status423Locked": 423, "Status429TooManyRequests": 429,
-    "Status500InternalServerError": 500, "Status501NotImplemented": 501,
-    "Status503ServiceUnavailable": 503,
-}
-
 
 # --------------------------------------------------------------------------- #
 # Generic C# text helpers
@@ -682,9 +671,9 @@ class EndpointFileParser:
             typ = re.sub(r"\s+", "", typ) if typ else None
             code = 200
             if args:
-                sm = re.search(r"Status(\d+\w*)", args[0])
+                sm = re.search(r"\bStatus(\d{3})", args[0])  # StatusCodes.Status304NotModified names its number
                 if sm:
-                    code = STATUS_NAMES.get("Status" + sm.group(1), 0)
+                    code = int(sm.group(1))
                 elif re.match(r"^\d+$", args[0]):
                     code = int(args[0])
             if problem:

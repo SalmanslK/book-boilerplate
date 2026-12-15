@@ -733,6 +733,23 @@ class ApiContractResponseSchemaTests(ApiContractFixtureCase):
         self.assertIn("- [Response schemas](#response-schemas)", text)
 
 
+class ApiContractStatusCodeTests(unittest.TestCase):
+    """A declared status is listed by the number its name carries (Book D217)."""
+
+    def codes(self, chain: str) -> list[int]:
+        route = api_contracts.Route("GET", "/api/v1/farms")
+        parser = object.__new__(api_contracts.EndpointFileParser)
+        with mock.patch.object(parser, "_argument", return_value=None):
+            parser._apply_chain(route, chain)
+        return [code for code, _ in route.responses]
+
+    def test_any_status_name_is_read_as_its_number(self):
+        self.assertEqual(self.codes(".Produces<FarmDto>().Produces(StatusCodes.Status304NotModified)"
+                                    ".ProducesProblem(StatusCodes.Status412PreconditionFailed)"
+                                    ".Produces(StatusCodes.Status204NoContent).Produces(418)"),
+                         [200, 304, 412, 204, 418])
+
+
 class ApiContractGreenfieldTests(ApiContractFixtureCase):
     """A Book with no API project yet: `--check` (the pre-commit hook's) passes, as there is nothing to describe."""
 
