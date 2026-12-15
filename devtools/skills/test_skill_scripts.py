@@ -413,6 +413,46 @@ class DrivePublisherTests(unittest.TestCase):
         self.assertNotEqual(first, other)
         self.assertRegex(first, r"^[0-9a-f]{12}$")
 
+    def publisher_run(self, *args: str) -> tuple[Repo, Path, subprocess.CompletedProcess]:
+        """The whole script, run in a throwaway project whose origin is a local folder and whose rclone is a fake."""
+        repo = Repo()
+        self.addCleanup(repo.close)
+        beside = tempfile.TemporaryDirectory()
+        self.addCleanup(beside.cleanup)
+        outside = Path(beside.name).resolve()
+        repo.write("devtools/book.py", "print('origin/main')\n")
+        repo.commit()
+        repo.git("init", "-q", "--bare", str(outside / "origin.git"))
+        repo.git("remote", "add", "origin", str(outside / "origin.git"))
+        repo.git("push", "-q", "origin", "main")
+        (outside / "bin").mkdir()
+        (outside / "bin" / "rclone.cmd").write_text("@exit /b 1\n", encoding="utf-8")
+        fake = outside / "bin" / "rclone"
+        fake.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        fake.chmod(0o755)
+        (outside / "worktrees").mkdir()
+        env = {**os.environ, "PATH": str(outside / "bin") + os.pathsep + os.environ["PATH"]}
+        done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                               str(self.SCRIPT), "-FolderId", "fake", "-Worktree",
+                               "-WorktreeRoot", str(outside / "worktrees"), *args],
+                              cwd=repo.root, env=env, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace")
+        return repo, outside, done
+
+    def test_an_early_failure_shows_its_own_error_and_removes_the_worktree(self):
+        # D216: the clean-up read a variable that is set only once the guides are staged.
+        repo, _, done = self.publisher_run()
+        said = " ".join((done.stdout + done.stderr).split())
+        self.assertNotEqual(done.returncode, 0, said)
+        self.assertIn("Publishing origin/main from the worktree", said)
+        self.assertIn("Cannot turn the origin remote into a web address", said)
+        self.assertEqual(repo.git("worktree", "list", "--porcelain").count("worktree "), 1, said)
+
+    def test_a_what_if_run_ends_cleanly_and_creates_nothing(self):
+        _, outside, done = self.publisher_run("-WhatIf")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(list((outside / "worktrees").iterdir()), [])
+
 
 # ---------------------------------------------------------------- id_status
 

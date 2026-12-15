@@ -313,6 +313,7 @@ function Get-DocProblems {
 
 $script:exitCode = 0
 $script:worktreeMade = $false
+$script:stageDir = $null
 $worktreePath = $null
 $personRoot = $null
 try {
