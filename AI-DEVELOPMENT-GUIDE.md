@@ -34,6 +34,7 @@ Documentation skills differ by **what they compare**:
 | `/book:plan` | a new plan ← the FSD | Writes the draft; the person approves it |
 | `/book:raise` (`defect` or `question`) | one ledger entry ← a finding | Writes the row; never posts an FSD comment unasked |
 | `/book:write-for` | a short message ← the Book, for one non-engineer | Drafts only; never sends |
+| `/book:lead-tracker` | the lead's private list of what is open ← the Book, git and the pull requests | Kept outside the repository; acts on nothing in it |
 | `/book:upgrade` | the Book ↔ a newer template | Reports, applies on approval |
 | `/book:flow` | which skills a situation needs, in order ← its recipe | Lists the 18 recipes, or walks one; stops at each approval |
 | `/book:baseline` | the missing owner documents ← the FSD, else the code | Writes only what is absent or a skeleton; shows each for approval |

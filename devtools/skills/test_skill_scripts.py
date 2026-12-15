@@ -440,7 +440,7 @@ class DrivePublisherTests(unittest.TestCase):
         return repo, outside, done
 
     def test_an_early_failure_shows_its_own_error_and_removes_the_worktree(self):
-        # D216: the clean-up read a variable that is set only once the guides are staged.
+        # Book D216: the clean-up read a variable that is set only once the guides are staged.
         repo, _, done = self.publisher_run()
         said = " ".join((done.stdout + done.stderr).split())
         self.assertNotEqual(done.returncode, 0, said)
