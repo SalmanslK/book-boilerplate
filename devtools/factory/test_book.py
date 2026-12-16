@@ -459,6 +459,15 @@ class EachCheck(BookCase):
         header = skeleton.split("book_version", 1)[0]
         self.assertFalse(book.FILL.search(header), header)
 
+    def test_n10_takes_the_row_closing_the_last_defect_leaves(self):
+        # Book D219: close_defect.py keeps the Open table a table with a *None open* row; N10 read it as a defect.
+        for head in ("| Id | Sev | Status | Type | Source | Defect | Where | Note |",
+                     "| Id | Sev | Status | Defect | Where | Note |"):
+            width = head.count("|") - 1
+            empty = "| " + " | ".join(["*None open*"] + [""] * (width - 1)) + " |"
+            self.write("docs/defects.md", f"# Defects\n\n## Open\n\n{head}\n|{'---|' * width}\n{empty}\n\n## Fixed\n")
+            self.assertPasses(book.n10_ledgers)
+
     def test_n10_takes_a_classified_defect_row_in_the_1_6_shape(self):
         # The 1.6 Open table: Type and Source columns, and the Note says only when the row was found.
         classified = ("# Defects\n\n## Open\n\n"

@@ -578,6 +578,8 @@ def n10_ledgers(ctx: Context) -> list[Line]:
             continue
         if status_at is None or set(line) <= set("|-: ") or len(row) <= status_at:
             continue
+        if row[0].strip("* ").lower() == "none open":
+            continue  # the row close_defect.py leaves when the last defect closes (Book D219)
         status = row[status_at].strip("` ")
         if not status.startswith(DEFECT_STATUSES) or status.startswith("Blocked") and "—" not in status:
             problems.append(f"{row[0]}: Status {status!r}")
