@@ -4,6 +4,11 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.32** (book plugin v1.0.32): the dotnet pack's generated API contracts list every declared status by its number; one such as `304` was listed as `0` (D217). The Book's own self-tests pass on GitHub Actions again: 32 of them read the runner's `GITHUB_REPOSITORY` (D218). By hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.32` by hand.
+- A project with the dotnet pack runs `python3 devtools/checks/gen-api-contracts.py` after the upgrade and commits the
+  result, in the same pull request: the contracts check fails while a `0` is still listed.
+
 **1.7.31** (book plugin v1.0.31): the FE guides publisher (`Publish-FeGuidesToDrive.ps1`) shows its own error when it stops early and removes its `-Worktree` worktree, and a `-WhatIf` run no longer ends with exit 1 (D216). The plugin adds `/book:lead-tracker`, the project lead's private list of everything still open, kept outside the repository; the AI guide names it. By hand:
 - One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.31` by hand.
 - A project whose own `AI-DEVELOPMENT-GUIDE.md` the upgrade keeps adds the `/book:lead-tracker` row under `/book:write-for`.
