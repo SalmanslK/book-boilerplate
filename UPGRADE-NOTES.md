@@ -4,6 +4,9 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.33** (book plugin v1.0.33): `book verify` no longer reads the `*None open*` row, which closing the last open defect leaves in `docs/defects.md`, as a defect, so such a project reads READY again (D219). By hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.33` by hand.
+
 **1.7.32** (book plugin v1.0.32): the dotnet pack's generated API contracts list every declared status by its number; one such as `304` was listed as `0` (D217). The Book's own self-tests pass on GitHub Actions again: 32 of them read the runner's `GITHUB_REPOSITORY` (D218). By hand:
 - One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.32` by hand.
 - A project with the dotnet pack runs `python3 devtools/checks/gen-api-contracts.py` after the upgrade and commits the

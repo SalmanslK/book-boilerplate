@@ -250,4 +250,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D216** — the guides publisher's clean-up read a variable set only once the guides are staged, so a run that stopped earlier hid its own error and left its `-Worktree` worktree behind, and every `-WhatIf` run exited 1; the variable is set at the start. Fixed in v1.7.31.
 - **D217** — the dotnet pack's generated API contracts listed a response such as `304` as `0`: the generator kept a list of status names and read any other as `0`; it takes the number from the name. Fixed in v1.7.32.
 - **D218** — 32 self-tests failed on GitHub Actions since v1.7.25: its `GITHUB_REPOSITORY` made each test's throwaway repository read as a GitHub one; the tests start without a runner's own variables. Fixed in v1.7.32.
-- **D219** — `book verify` read the `*None open*` row, which closing the last defect leaves, as a defect, so the project read NOT READY; it skips that row. Fixed on `fix/verify-none-open`.
+- **D219** — `book verify` read the `*None open*` row, which closing the last defect leaves, as a defect, so the project read NOT READY; it skips that row. Fixed in v1.7.33.
