@@ -130,6 +130,11 @@ integration_project = ""
 integration_filter = ""
 self_tests = ["devtools/factory/hooks", "devtools/factory", "devtools/checks", "devtools/skills"]
 
+# Whether a commit message may carry the line a person's own AI tool adds (`Co-Authored-By: Claude ...`): "allow"
+# leaves it to their own Claude Code `attribution` setting; "refuse" has the commit-msg hook and CI turn it away.
+[commits]
+attribution = "allow"
+
 [checks]
 # A fix commit's id: a defect or question id; the [jira] project key is added when set.
 fix_id = '\b[DQ]\d+\b'

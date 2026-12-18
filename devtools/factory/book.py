@@ -298,9 +298,6 @@ def n2_settings(ctx: Context) -> list[Line]:
     except ValueError:
         return [Line(WRONG, name, "is not valid JSON")]
     problems = []
-    attribution = data.get("attribution") or {}
-    if attribution.get("commit") != "" or attribution.get("pr") != "":
-        problems.append("attribution.commit and .pr must both be \"\"")
     entries = (data.get("hooks") or {}).get("PreToolUse") or []
     if len(entries) != 1:
         problems.append(f"{len(entries)} PreToolUse entries, want exactly one")

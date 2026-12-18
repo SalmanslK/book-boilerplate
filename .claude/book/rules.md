@@ -165,8 +165,8 @@ pre-commit and CI]*.
 - **A PR description has a summary, a test plan and an Effort line**; a Jira issue's PR also has *Dev testing &
   notes for FE/QA*, and while CI is not live a *Local CI* section — `/book:ship` drafts them *[enforced: `book
   pr open` checks the description before it opens the PR; `book pr-check` reads it back]*.
-- Commit messages are imperative, with no AI or tooling attribution and no trailer lines *[enforced, for
-  attribution and trailers — not the mood: `commit-msg` hook]*.
+- Commit messages are imperative, with no trailer lines but the attribution a person's own AI tool adds, which a
+  project may refuse (`[commits] attribution = "refuse"`) *[enforced, not the mood: `commit-msg` hook]*.
 
 ## Jira
 

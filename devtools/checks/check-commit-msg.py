@@ -2,7 +2,8 @@
 """
 Holds a commit message to CLAUDE.md's rules, from `.githooks/commit-msg`:
 
-- **No AI or tooling attribution, and no trailer lines** (CLAUDE.md, Git): anywhere in the message,
+- **No trailer lines** (CLAUDE.md, Git), but the attribution a person's own AI tool adds, which is theirs to keep
+  or switch off. A project that wants none sets `[commits] attribution = "refuse"` in factory.toml; then, anywhere in the message,
   no `Co-Authored-By:` naming an AI or a bot, no "Generated with" line, no robot emoji — and no git
   trailer (`Signed-off-by:`, `Reviewed-by:`, `Change-Id:`, `X-Foo-Bar:` …), wherever it sits. Prose
   that happens to open with a word and a colon (`Note: this is prose.`, `Self-tests: 32 pass`) is not
@@ -72,6 +73,24 @@ def fix_id_pattern(root: Path | None = None) -> re.Pattern:
 
 
 FIX_ID = fix_id_pattern()
+
+
+def refuses_attribution(root: Path | None = None) -> bool:
+    """`[commits] attribution`: "allow" (the default: the person's own tool settings decide) or "refuse". A setting
+    that cannot be read, or is neither word, stops the check rather than pick one."""
+    try:
+        config = book_config.load(root or Path(__file__).resolve().parents[2])
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"commit-msg: the settings could not be read: {error}")
+    value = str((config.get("commits") or {}).get("attribution") or "allow")
+    if value not in ("allow", "refuse"):
+        raise SystemExit(f'commit-msg: [commits] attribution is {value!r}, not "allow" or "refuse"')
+    return value == "refuse"
+
+
+def credits_a_tool(line: str) -> bool:
+    """A trailer that names an AI tool (`Co-Authored-By: Claude ...`, `Claude-Session: ...`)."""
+    return bool(KEY.match(line) and re.search(TOOLS, line, re.I))
 
 
 def branch() -> str:
@@ -149,19 +168,22 @@ def staged_or_working(rel: str) -> str | None:
     return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
 
 
-def problems(message: str, current_branch: str, defined: set[str] | None = None) -> list[str]:
+def problems(message: str, current_branch: str, defined: set[str] | None = None,
+             refuse_attribution: bool = True) -> list[str]:
     """
     The message's breaches. `defined` is the D ids the ledger holds as the commit has it: on a fix branch
     every D id the message names must be one of them (docs/CLAUDE.md, Defects), so a typo or a row never
-    written is found at the commit. None (no ledger) leaves that leg out.
+    written is found at the commit. None (no ledger) leaves that leg out. `refuse_attribution` is the project's
+    `[commits] attribution`.
     """
     lines = message_lines(message)
     text = "\n".join(lines).strip()
     found = []
     # Attribution is read on the `#` lines too: `git commit -m` keeps them (its cleanup is "whitespace").
-    if ATTRIBUTION.search("\n".join(message_lines(message, keep_comments=True))):
-        found.append("it carries AI or tooling attribution — commit messages name no tool (CLAUDE.md, Git)")
-    trailers = [line for line in lines if is_trailer(line)]
+    if refuse_attribution and ATTRIBUTION.search("\n".join(message_lines(message, keep_comments=True))):
+        found.append("it carries AI or tooling attribution — this project's commit messages name no tool "
+                     "([commits] attribution)")
+    trailers = [line for line in lines if is_trailer(line) and (refuse_attribution or not credits_a_tool(line))]
     if trailers:
         keys = ", ".join(sorted({line.split(":", 1)[0] for line in trailers}))
         found.append(f"it carries trailer lines ({keys}) — commit messages carry none (CLAUDE.md, Git)")
@@ -209,6 +231,7 @@ def main() -> int:
         # (Bitbucket's BITBUCKET_BRANCH, GitHub's GITHUB_HEAD_REF), or the fix-branch id rule would quietly switch off.
         current = os.environ.get("BITBUCKET_BRANCH") or os.environ.get("GITHUB_HEAD_REF") or branch()
         failed = 0
+        refuse = refuses_attribution()
         for sha in commits_to_judge(sys.argv[2]):
             logged = subprocess.run(["git", "log", "-1", "--format=%B", sha], capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
@@ -216,7 +239,7 @@ def main() -> int:
                 raise SystemExit(f"commit-msg: could not read {sha[:10]}'s message: {logged.stderr.strip()}")
             message = logged.stdout
             defined = ledger_ids(lambda rel: git_text(sha, rel))
-            for problem in problems(message, current, defined):
+            for problem in problems(message, current, defined, refuse):
                 failed += 1
                 print(f"commit-msg: {sha[:10]} — {problem}", file=sys.stderr)
         return 1 if failed else 0
@@ -224,7 +247,7 @@ def main() -> int:
         print("usage: check-commit-msg.py <message-file> | --commits <range>", file=sys.stderr)
         return 2
     message = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
-    found = problems(message, branch(), ledger_ids(staged_or_working))
+    found = problems(message, branch(), ledger_ids(staged_or_working), refuses_attribution())
     for problem in found:
         print(f"commit-msg: refused — {problem}", file=sys.stderr)
     return 1 if found else 0

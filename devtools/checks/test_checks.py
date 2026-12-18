@@ -186,6 +186,27 @@ class CommitMessageTests(unittest.TestCase):
         found = self.problems("Add the widget\n\n\U0001F916 Generated with [Claude Code](https://claude.com/claude-code)\n")
         self.assertTrue(any("attribution" in p for p in found))
 
+    def test_a_project_that_allows_attribution_takes_the_tools_own_trailer_and_no_other(self):
+        message = "Add the widget\n\n🤖 Generated with Claude Code\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"
+        self.assertEqual(commit_msg.problems(message, "chore/x", None, False), [])
+        self.assertTrue(commit_msg.problems(message, "chore/x", None, True))
+        found = commit_msg.problems(message + "Signed-off-by: T <t@example.invalid>\n", "chore/x", None, False)
+        self.assertEqual(len(found), 1)
+        self.assertIn("Signed-off-by", found[0])
+        self.assertNotIn("Co-Authored-By", found[0])
+
+    def test_attribution_is_allowed_unless_the_project_refuses_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "devtools" / "factory" / "factory.toml"
+            config.parent.mkdir(parents=True)
+            for text, refused in (("", False), ('[commits]\nattribution = "allow"\n', False),
+                                  ('[commits]\nattribution = "refuse"\n', True)):
+                config.write_text(text, encoding="utf-8")
+                self.assertEqual(commit_msg.refuses_attribution(Path(folder)), refused, text)
+            config.write_text('[commits]\nattribution = "no"\n', encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                commit_msg.refuses_attribution(Path(folder))
+
     def test_a_trailer_before_prose_is_still_refused(self):
         found = self.problems("Add the widget\n\nSigned-off-by: T <t@example.invalid>\nMore prose here.\n")
         self.assertTrue(any("trailer" in p and "Signed-off-by" in p for p in found))

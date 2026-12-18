@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Holds the commit message to CLAUDE.md's rules: no AI or tooling attribution, no trailer lines,
+# Holds the commit message to CLAUDE.md's rules: no trailer lines (nor AI attribution, where the project refuses it),
 # and on a fix branch the defect or question id, or the tracker key, it fixes. Same activation as
 # pre-commit:
 #

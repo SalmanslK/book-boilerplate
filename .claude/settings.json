@@ -1,14 +1,10 @@
 {
-  "attribution": {
-    "commit": "",
-    "pr": ""
-  },
   "extraKnownMarketplaces": {
     "book-plugins": {
       "source": {
         "source": "github",
         "repo": "SalmanslK/book-plugin",
-        "ref": "v1.0.35"
+        "ref": "v1.0.36"
       },
       "autoUpdate": false
     }
