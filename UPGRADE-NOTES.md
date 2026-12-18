@@ -4,6 +4,9 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.35** (book plugin v1.0.35): no template change. The plugin release it pins has a complete privacy policy (every service its skills reach, what is sent and whose credentials are used), and `/book:publish-guides` runs its script under PowerShell's `RemoteSigned` policy instead of `Bypass`. By hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.35` by hand.
+
 **1.7.34** (book plugin v1.0.34): no template change. The plugin release it pins has Claude download nothing, for the Claude plugin directory's policy: `/book:setup` and `/book:upgrade` give the person the commands to fetch the pinned Book release in their own terminal, then check the copy's commit and tree. By hand:
 - One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.34` by hand.
 
