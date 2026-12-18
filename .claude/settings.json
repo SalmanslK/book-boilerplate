@@ -8,7 +8,7 @@
       "source": {
         "source": "github",
         "repo": "SalmanslK/book-plugin",
-        "ref": "v1.0.33"
+        "ref": "v1.0.34"
       },
       "autoUpdate": false
     }
