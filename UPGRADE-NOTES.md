@@ -4,6 +4,9 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.38** (book plugin v1.0.38): no template change. In the plugin release it pins, `/book:progress` rechecks every open task, not only those the new merges reach, and says when its fetch failed; `/book:lead-tracker` calls a repository change in progress only where a branch or an open pull request carries it. By hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.38` by hand.
+
 **1.7.37** (book plugin v1.0.37): no template change. In the plugin release it pins, `/book:lead-tracker` splits each owner's list into development (ends in a change to the repository or a deployment) and non-development. By hand:
 - One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.37` by hand.
 
