@@ -4,6 +4,9 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.37** (book plugin v1.0.37): no template change. In the plugin release it pins, `/book:lead-tracker` splits each owner's list into development (ends in a change to the repository or a deployment) and non-development. By hand:
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.37` by hand.
+
 **1.7.36** (book plugin v1.0.36): a commit message may carry the line a person's own AI tool adds (`Co-Authored-By: Claude ...`). The shared `.claude/settings.json` no longer blanks Claude Code's `attribution`, so each person's own setting decides; a project may still refuse it. By hand:
 - A project that wants its commit messages to name no tool adds `[commits]` with `attribution = "refuse"` to `factory.toml`: the commit-msg hook and CI then turn it away, as before this release.
 - One whose `.claude/settings.json` the upgrade keeps deletes its `attribution` block (or keeps it on purpose) and moves `ref` to `v1.0.36`.
