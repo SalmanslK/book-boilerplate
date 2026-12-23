@@ -24,7 +24,7 @@ branches, `[guard]`, `[commands]`, `[ai_files]`, the tracker. No tool carries a 
 | `gen-task-rollup.py` | Writes `docs/project.md`'s *Task progress*, *Open tasks* and *Delivery pace* from each plan's Tasks; `--check` fails when stale | pre-commit, local CI |
 | `check-protected-paths.py` | Refuses a change to an existing `requirements/` snapshot or a generated document (`[guard]`) | pre-commit (`--staged`), local CI |
 | `check-private-data.py` | Refuses a home path, an email or a secret in written content; `private-data-accepted.txt` lists accepted lines | pre-commit, local CI |
-| `check-commit-msg.py` | No trailers (nor AI attribution, with `[commits] attribution = "refuse"`); on a `fix/*` branch, a defect or question id (`[checks] fix_id`, plus the `[jira]` key), and every D id it names is in the ledger | commit-msg, local CI |
+| `check-commit-msg.py` | No trailer but the AI attribution a person's tool adds (refused too with `[commits] attribution = "refuse"`); on a `fix/*` branch, a defect or question id (`[checks] fix_id`, plus the `[jira]` key), and every D id it names is in the ledger | commit-msg, local CI |
 | `check-code-rules.py` | The lines a commit adds against `[[code_rules]]` (the core's and a stack pack's); the full run also holds each allow-listed file to its count and each `require`d pattern to its minimum | pre-commit (`--staged`), local CI |
 | `check-dotnet.py` (dotnet pack) | What needs C#'s shape: a request's list validates its items, options validate on start with a validator behind them, a unique index leads with the tenant key and filters out soft-deleted rows (`[dotnet_checks]`) | pre-commit (a `.cs` file staged), local CI |
 | `check-fe-guides.py` (fe-guides pack) | Each route the branch changed in `api-contracts.md` reaches its owner guide, whose *Last checked* line moves (`[fe_guides] owners`) | local CI |
@@ -131,14 +131,16 @@ description carries its PASS. Once a runner exists, switch the host's CI on and 
 | `book defects classify` | Proposes each open defect's Type and Source from its old Class and Found by; `--apply` writes the columns |
 | `impact` / `review-scope` | What a change reaches (modules, tests, docs, risk tier); which review checklist parts it needs |
 | `reviewed READY` | Records `/book:self-review`'s verdict for the commit, inside `.git` |
+| `fingerprint` | The hash of what a review covers: the change against the base branch, committed or not, untracked files included |
 | `pr open` / `pr-check` / `pr whoami` | The Git host (Bitbucket or GitHub): open a pull request in the person's name, read back its description |
 | `plan-check [--base origin/<branch>]` | A branch that changes code (`[plans] code_paths`) is tied to a plan: it changes one, names it in a commit, or carries a Jira key a plan lists; `fix/`, `chore/` and the other `exempt_branches` need none, nor a promotion (Book D180). The local CI runs it and `pr open` refuses a branch it fails |
 | `ai-files` | A pull request that changes the files that steer the AI was made or approved by an owner |
 | `protection --check` | The live branch restrictions against `[protection]` |
 | `jira <key>` | One issue, read only |
+| `fsd-page "<heading>" [--print]` | Which PDF pages of the highest FSD revision hold a section; read only |
 | `fsd-threads`, `requirements status` | The live specification's comment threads; each source's snapshots |
 | `requirements delta`, `requirements reconcile` | A live source's moves between weekly captures, kept in its `deltas/` folder; the capture day's new version against them |
-| `sync-plan` | Brings a plan's Tasks up to date with what has merged |
+| `sync-plan [--mode delta\|full\|verify-only]` | Read-only, `/book:sync-sources`' Phase 0: the SHAs it pins, the last sync, the mode and delta set, QA's deployed commit, and the skip rules for the skill to decide |
 | `settings --check` | The private settings, by key name: set or not set |
 
 **The settings** are `factory.toml` merged over the Book's defaults by `factory/book_config.py`:
