@@ -77,6 +77,11 @@ The open questions by state and the open defects by type and source, counted fro
 
 ### Phases
 
+A phase is a line of work, not a release number: every release since Phase 4 began is a 1.7.x (there is no
+1.8 tag), and Phase 5's work (the v1.8 plan) shipped in those releases while Phase 4 still holds two tasks not
+started. The version a project takes is the release tag; what to do when taking each one is in
+[`UPGRADE-NOTES.md`](../UPGRADE-NOTES.md).
+
 #### Phase 1 — The Book, stack-free · `Built`
 
 | Feature | Plan | FE guide | Status | Owner | Depends on |
@@ -101,7 +106,7 @@ The open questions by state and the open defects by type and source, counted fro
 |---|---|---|---|---|---|
 | Book v1.7 | [book-v1.7](plans/book-v1.7.md) | — | `In progress` | Boilerplate owner | Book v1.6 |
 
-#### Phase 5 — GitHub, and release notes in every Book · `In progress`
+#### Phase 5 — GitHub, and release notes in every Book · `Built`
 
 | Feature | Plan | FE guide | Status | Owner | Depends on |
 |---|---|---|---|---|---|
