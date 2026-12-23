@@ -251,6 +251,6 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D217** — the dotnet pack's generated API contracts listed a response such as `304` as `0`: the generator kept a list of status names and read any other as `0`; it takes the number from the name. Fixed in v1.7.32.
 - **D218** — 32 self-tests failed on GitHub Actions since v1.7.25: its `GITHUB_REPOSITORY` made each test's throwaway repository read as a GitHub one; the tests start without a runner's own variables. Fixed in v1.7.32.
 - **D219** — `book verify` read the `*None open*` row, which closing the last defect leaves, as a defect, so the project read NOT READY; it skips that row. Fixed in v1.7.33.
-- **D220** — `devtools/README.md`'s CLI table called the read-only `sync-plan` a writer, and had no row for `fingerprint` or `fsd-page`. Fixed in `fix/review-findings`.
-- **D221** — `devtools/README.md` said `check-commit-msg.py` allows no trailer, while the rules allow the AI attribution unless a project refuses it. Fixed in `fix/review-findings`.
-- **D222** — `book verify` N22 called the template repository, and a 1.6+ Book with no lock yet, "a Book before 1.6"; it names which it is. Fixed in `fix/review-findings`.
+- **D220** — `devtools/README.md`'s CLI table called the read-only `sync-plan` a writer, and had no row for `fingerprint` or `fsd-page`. Fixed in v1.7.39.
+- **D221** — `devtools/README.md` said `check-commit-msg.py` allows no trailer, while the rules allow the AI attribution unless a project refuses it. Fixed in v1.7.39.
+- **D222** — `book verify` N22 called the template repository, and a 1.6+ Book with no lock yet, "a Book before 1.6"; it names which it is. Fixed in v1.7.39.
