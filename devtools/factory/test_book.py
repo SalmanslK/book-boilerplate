@@ -367,6 +367,18 @@ class EachCheck(BookCase):
         self.assertEqual(statuses(), [book.WRONG], "a lock the Book had and lost")
         self.assertEqual(statuses({"book": {"book_version": "1.5.1"}}), [book.NA], "a Book before 1.6")
 
+    def test_n22_says_why_there_is_no_lock(self):
+        def detail(version: str, name: str = "Acme") -> str:
+            ctx = self.ctx()
+            ctx.config = {**ctx.config, "book": {"book_version": version, "name": name}}
+            [line] = book.n22_book_files(ctx)
+            self.assertEqual(line.status, book.NA)
+            return line.detail
+        self.assertIn("a Book before 1.6", detail("1.5.1"))
+        self.assertIn("none tracked yet", detail("1.7.38"), "an installed Book carries the template folder too")
+        source = self.ctx().manifest["source"]["name"]
+        self.assertIn("the template repository", detail("1.7.38", source), "the boilerplate itself is not an old Book")
+
     def test_n3_guard_mode(self):
         self.assertPasses(book.n3_guard_mode)
         self.write("devtools/factory/hooks/guard-config.json", '{"mode": "warn"}')

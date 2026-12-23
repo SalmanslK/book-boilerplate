@@ -1056,7 +1056,14 @@ def n22_book_files(ctx: Context) -> list[Line]:
     """The Book's own files as the Book wrote them (book-files.lock): check-book's drift check, as verify sees it."""
     name = "the Book's files are as the Book wrote them"
     if not (ctx.root / book_config.LOCK).is_file() and not book_config.lock_expected(ctx.root, ctx.config):
-        return [Line(NA, name, f"no {book_config.LOCK} (a Book before 1.6: `book upgrade --apply` writes it)", "N22")]
+        # The template's own repository is named as the manifest's source; an installed Book carries the template too.
+        if (ctx.config.get("book") or {}).get("name") == (ctx.manifest.get("source") or {}).get("name"):
+            why = "the template repository holds none; a Book gets it from `book init`"
+        elif not book_config.at_least((ctx.config.get("book") or {}).get("book_version"), (1, 6)):
+            why = "a Book before 1.6: `book upgrade --apply` writes it"
+        else:
+            why = "none tracked yet: `book upgrade --apply` writes it"
+        return [Line(NA, name, f"no {book_config.LOCK} ({why})", "N22")]
     problems, warnings = book_config.drift(ctx.root, ctx.config)
     lines = [Line(WRONG, name, sample([p.split(":", 1)[0] for p in problems]), "N22")] if problems else []
     lines += [Line(CONFIRM, "a Book file kept changed, for now", w, "N22") for w in warnings]
