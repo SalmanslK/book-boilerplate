@@ -192,7 +192,7 @@ repository and checks what lands, and that no source name survives.
 
 `sh devtools/checks/ci-local.sh` is the pull request's gate (`[local_ci] required`): the repository
 checks, the self-tests, and `[commands]`. Beside it, `.github/workflows/self-tests.yml` runs the four
-self-test suites and the Book's own checks on Linux, macOS and Windows at every push and pull request. The bitbucket pack adds
+self-test suites and the Book's own checks on Linux, macOS and Windows on a pull request, on `main`, or by hand. The bitbucket pack adds
 `bitbucket-pipelines.yml` and `check-pipeline.py` for a project that has a runner; the github pack adds `.github/workflows/book.yml`, the same checks on GitHub Actions.
 
 ## 5. Adding a new feature

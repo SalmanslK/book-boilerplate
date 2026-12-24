@@ -22,7 +22,9 @@ On the work branch, with every change committed and reviewed:
    (`[commands] self_tests`); all pass, none skipped. Over uncommitted work it records no PASS and exits 3.
    Then `python devtools/release.py --project-check`: it makes a project from this template and runs its four
    suites there, so a test only the template can pass is caught before a project finds it (D166).
-4. Commit as `Release Book vX.Y.Z: <what> (D…); pins plugin v1.0.N` (the hooks run). Then **the person**
+4. Commit as `Release Book vX.Y.Z: <what> (D…); pins plugin v1.0.N` (the hooks run). A release branch has no pull
+   request, so GitHub tests it on Linux, macOS and Windows before `main` only when started by hand: push the branch,
+   run `gh workflow run self-tests.yml --ref <branch>`, and wait for it to pass. Then **the person**
    fast-forwards `main` to it, tags `vX.Y.Z`, and pushes `main` and the tag, by hand: `main` is reached by
    pull request only, and the guard refuses an agent's push to it, so this is the one move onto `main` a
    person makes outside a pull request. Note the commit and its tree: `git rev-parse HEAD "HEAD^{tree}"`.
@@ -41,7 +43,8 @@ In the plugin repository, on its work branch:
    tree), `claude plugin validate plugins/book` and `claude plugin validate .`. Prove the pin the way setup
    fetches it: `git init`, `git fetch --depth 1 <this repository's URL> <commit>`, then `git rev-parse HEAD
    "HEAD^{tree}"` must print the commit and the tree.
-5. Commit as `Release book plugin v1.0.N: <what>; installs Book vX.Y.Z`. The person fast-forwards `main`, tags
+5. Commit as `Release book plugin v1.0.N: <what>; installs Book vX.Y.Z`. Push the branch, run
+   `gh workflow run tests.yml --ref <branch>` and wait for it to pass, as in step 1.4. The person fast-forwards `main`, tags
    `v1.0.N`, and pushes `main` and the tag, by hand, as in step 1.4.
 
 ## 3. The projects
