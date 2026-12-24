@@ -129,7 +129,7 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D94** — the dotnet rules sent Compose placeholders to `QA_PLACEHOLDERS` in `check-compose.py`, not `[deploy.compose_placeholders]`. Fixed in v1.6.1.
 - **D95** — the hook, local CI, pipeline and rules assumed `check-test-setup.py`, which a project may decline. Fixed in v1.6.1.
 - **D96** — the dotnet rules named another project's types and files, and called rules "not enforced yet" that a project may enforce. Fixed in v1.6.1.
-- **D97** — a project could not add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files; `[hooks] ci_extra` now runs a project's own checks after the local CI's and CI's, as `pre_commit_extra` does after the hook's. Fixed in `feature/book-v1.7-tasks-3-4`.
+- **D97** — a project could not add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files; `[hooks] ci_extra` now runs a project's own checks after the local CI's and CI's, as `pre_commit_extra` does after the hook's. Fixed in v1.7.40.
 - **D98** — the dotnet review checklists named another project's scope interface and test class. Fixed in v1.6.1.
 - **D99** — the pipeline's test-setup step was not one YAML string. Fixed in v1.6.1.
 - **D100** — `check-rules.py` counted a declined core check as intact. Fixed in v1.6.1.
