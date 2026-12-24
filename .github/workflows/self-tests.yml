@@ -1,8 +1,12 @@
-# The Book's self-tests on Linux, macOS and Windows, on every push and pull request.
+# The Book's self-tests on Linux, macOS and Windows: on a pull request, on `main`, or started by hand.
+# Not on every push: a branch with a pull request, or a tag beside `main`, ran twice, and GitHub cancels a Mac job
+# that waits 15 minutes for a machine. A branch without a pull request runs only when started by hand.
 name: self-tests
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
