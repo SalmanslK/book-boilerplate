@@ -142,3 +142,9 @@ test_database = "app_tests"
 [database_erd]
 titles = {}
 notes = []
+
+# check-requirements.py: a test traced to a requirement carries [Trait("Requirement", "<id>")], and the id must be a
+# register row (.claude/book/docs.md, Requirements register).
+[requirements]
+test_tags = ['\bTrait\(\s*"Requirement"\s*,\s*"([^"]+)"\s*\)']
+test_tag_files = ["tests/**/*.cs"]

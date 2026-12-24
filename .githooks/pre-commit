@@ -100,7 +100,8 @@ for py in python3 python "py -3"; do
                     echo "pre-commit: [hooks] pre_commit_extra names $extra, which does not exist." >&2
                     exit 1
                 fi
-                (cd "$root" && sh "$extra") || { echo "pre-commit: $extra failed." >&2; exit 1; }
+                # Its own empty stdin: the step list is this loop's, and a step that reads it would eat the rest.
+                (cd "$root" && sh "$extra" </dev/null) || { echo "pre-commit: $extra failed." >&2; exit 1; }
             done || exit 1
         fi
         exit 0

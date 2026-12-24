@@ -89,6 +89,11 @@ archive_search = "refuse"
 [requirements]
 id_prefix = "FSD"
 traceability = "docs/Audit/spec-traceability.md"
+# check-requirements.py: the tags that trace a test to a requirement, each a regular expression whose first group is
+# the id, read in the `test_tag_files` globs; every id a tag names must be a register row. A stack's pack sets them
+# (the dotnet pack: `[Trait("Requirement", "<id>")]` in tests/**/*.cs).
+test_tags = []
+test_tag_files = []
 
 # `book fsd-threads`: the live FSD Doc against the last check. The Doc's link is the line of `links_file`
 # starting with `fsd_link_label`; the last check is recorded in `live_check_record`. The credential is a
@@ -162,8 +167,12 @@ solo = false
 # The project's own pre-commit steps, run by the Book's hook after its own checks: each a path from the repository
 # root, run with `sh`, and a step that fails stops the commit. A project that had a hook of its own keeps its
 # scripts here instead of replacing the Book's hook, and the Book's self-tests (which copy the hook) never need them.
+# `ci_extra` is the same for the pull request's checks: ci-local.sh and the packs' CI files (the bitbucket pipeline,
+# the github workflow) run each after
+# the Book's checks (devtools/checks/project-steps.sh), so a project adds a check without declining those files (D97).
 [hooks]
 pre_commit_extra = []
+ci_extra = []
 
 # What `book protection --check` holds the live branch restrictions to (the branches are the project's).
 [protection]

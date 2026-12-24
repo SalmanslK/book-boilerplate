@@ -229,7 +229,8 @@ register in use first:
 
 - **check-requirements** in CI and verify: each VERIFIED row's named tests exist in the source, and the
   dotnet pack's `[Trait("Requirement", "<id>")]` scanned without running anything; an id a trait, a plan or a
-  defect names exists.
+  defect names exists. Built in the v1.7 line as `devtools/checks/check-requirements.py`
+  ([v1.7 plan §2](book-v1.7.md#2-the-projects-checks-and-the-register-against-the-source)).
 - **The skills** (plugin 0.8): `/book:sync-sources` adds and marks REVERIFY, `/book:plan` and
   `/book:outline-api` fill *Plan task*, `/book:self-review` checks the rows a branch touches,
   `/book:fact-check` and `/book:check-docs` set *Verified at*, `/book:raise` links a CONTRADICTED row's
@@ -244,7 +245,8 @@ A project cannot add its own check to the pre-commit hook, `ci-local.sh` or CI w
 files (`[book] declined`), which then stop receiving the Book's updates (defect D97, a known limit of 1.6).
 Planned: a settings hook, for example `[checks] project_pre_commit`, `project_ci_local` and `project_ci`,
 each a list of commands the Book's own files run after the Book's checks, so a project adds a check
-without owning the file.
+without owning the file. Built in the v1.7 line as `[hooks] pre_commit_extra` and `ci_extra`
+([v1.7 plan §2](book-v1.7.md#2-the-projects-checks-and-the-register-against-the-source)).
 
 ## 10. Tasks
 
