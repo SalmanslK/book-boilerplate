@@ -1106,6 +1106,10 @@ def existing_checks(ctx: Context) -> list[tuple[str, list[str], str | None]]:
         ("check-fe-guides.py", ["devtools/checks/check-fe-guides.py", "--base", base],
          None if contracts else "no docs/api/api-contracts.md yet"),
         ("check-protected-paths.py", ["devtools/checks/check-protected-paths.py", "--base", base], None),
+        ("check-requirements.py", ["devtools/checks/check-requirements.py"],
+         None if has("devtools/checks/check-requirements.py")
+         and any(not p.name.startswith("_") for p in ctx.root.glob("docs/requirements/*.md"))
+         else "no requirements register (docs/requirements/) yet"),
     ]
     return checks
 

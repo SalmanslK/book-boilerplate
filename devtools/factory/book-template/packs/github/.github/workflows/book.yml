@@ -48,6 +48,13 @@ jobs:
         run: python devtools/checks/check-workflow.py
       - name: A branch that changes code is tied to a plan
         run: python devtools/book.py plan-check --base "origin/$BASE"
+      - name: The requirements register against the source
+        # Each VERIFIED row's tests exist, every id a test tag, a plan or a defect names is a row. No register yet:
+        # nothing to check.
+        run: python devtools/checks/check-requirements.py
+      - name: The project's own checks
+        # [hooks] ci_extra in factory.toml, after the Book's (Book D97).
+        run: sh devtools/checks/project-steps.sh ci_extra
       - name: The self-tests
         run: |
           python devtools/checks/run-self-tests.py devtools/factory/hooks

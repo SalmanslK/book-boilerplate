@@ -23,7 +23,7 @@ broken) · 🟠 high, fix before the next release · 🟡 medium, has a workarou
 
 | Id | Sev | Status | Type | Source | Defect | Where | Note |
 |---|---|---|---|---|---|---|---|
-| D97 | 🔵 | Open | tooling-ci | developer: the first project's Book upgrade | **Known limit:** a project cannot add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files, which then stop receiving the Book's updates | `.githooks/pre-commit`, `devtools/checks/ci-local.sh` | A settings hook for project checks is planned: [v1.7 plan task 3](plans/book-v1.7.md#3-tasks), designed in [v1.6 plan §9.2](plans/book-v1-6-common-split.md#92-planned-for-the-next-minor-release-project-checks-in-the-hooks); found 2026-11-24 |
+| *None open* |  |  |  |  |  |  |  |
 
 ### Numbering
 
@@ -129,6 +129,7 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D94** — the dotnet rules sent Compose placeholders to `QA_PLACEHOLDERS` in `check-compose.py`, not `[deploy.compose_placeholders]`. Fixed in v1.6.1.
 - **D95** — the hook, local CI, pipeline and rules assumed `check-test-setup.py`, which a project may decline. Fixed in v1.6.1.
 - **D96** — the dotnet rules named another project's types and files, and called rules "not enforced yet" that a project may enforce. Fixed in v1.6.1.
+- **D97** — a project could not add its own check to the pre-commit hook, `ci-local.sh` or CI without declining those files; `[hooks] ci_extra` now runs a project's own checks after the local CI's and CI's, as `pre_commit_extra` does after the hook's. Fixed in `feature/book-v1.7-tasks-3-4`.
 - **D98** — the dotnet review checklists named another project's scope interface and test class. Fixed in v1.6.1.
 - **D99** — the pipeline's test-setup step was not one YAML string. Fixed in v1.6.1.
 - **D100** — `check-rules.py` counted a declined core check as intact. Fixed in v1.6.1.
