@@ -4,6 +4,11 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.41** (book plugin v1.0.41): with `[commits] attribution = "allow"` (the default), `check-commit-msg.py` let through any trailer whose line mentions an AI tool, whatever its key (`Fixes: cursor paging`); now only a tool's own trailer passes: an attribution key (`Co-Authored-By:`) that credits a tool by name or by a tool's own no-reply address, or a key that names a tool (`Claude-Session:`) (D223). By hand:
+- `/book:upgrade` takes the check into the files the project never changed; nothing else to do.
+- A commit message that relied on another trailer naming a tool is refused from now on: drop the trailer.
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.41` by hand.
+
 **1.7.40** (book plugin v1.0.40): the v1.7 plan's last two tasks. A project's own checks run in the pull request's checks without declining the Book's files: `[hooks] ci_extra` (new, default empty) lists scripts that `devtools/checks/project-steps.sh` runs after the Book's checks, from `ci-local.sh`, the bitbucket pack's pipeline and the github pack's workflow, as the hook already runs `pre_commit_extra` (D97); each step now gets an empty stdin, in the hook too. `devtools/checks/check-requirements.py` holds the requirements register against the source without running anything: each VERIFIED row's tests exist, and every id a test tag, a plan or a defect names is a row. It runs in `ci-local.sh`, both packs' CI files and `book verify`, and has nothing to check until a register exists. `[requirements] test_tags` and `test_tag_files` name the tag (the dotnet pack: `Trait("Requirement", "<id>")` in `tests/**/*.cs`). By hand:
 - `/book:upgrade` takes the new scripts, the settings and the packs' CI files into the files the project never changed.
 - A project that declined a pack's CI file (its own workflow or pipeline) adds the two steps by hand: `python devtools/checks/check-requirements.py` and `sh devtools/checks/project-steps.sh ci_extra`.
