@@ -42,10 +42,12 @@ SCISSORS = re.compile(r"^# -+ >8 -+$")
 TOOLS = r"(claude|anthropic|copilot|chatgpt|gpt|openai|cursor|gemini|codex|devin|opencode|coderabbit|\bai\b|bot\b|\[bot\])"
 # An address only a tool commits with, whatever name stands beside it (a model's, or none).
 TOOL_ADDRESS = r"noreply@anthropic\.com"
+# How a credit opens, as a footer ("Generated with …") or as a trailer's key (`Made-with:`).
+CREDIT = r"(generated|assisted|written|authored|created|made)[ -](with|by)"
 # A line that credits a tool: a co-author, or a "Generated with …" footer. Prose that mentions one
 # mid-sentence ("the commit carried a Co-Authored-By: Claude trailer") is not attribution.
 ATTRIBUTION = re.compile(
-    rf"^\W*((generated|assisted|written|authored|created|made) (with|by)\b.*{TOOLS}"
+    rf"^\W*({CREDIT}\b.*{TOOLS}"
     rf"|co-authored-by:.*{TOOLS})"
     rf"|🤖|{TOOL_ADDRESS}", re.I | re.M)
 # Trailer keys git and the usual tools write. Matched case-insensitively.
@@ -55,7 +57,7 @@ KNOWN_TRAILERS = {
     "refs", "see-also", "generated-by", "assisted-by", "on-behalf-of",
 }
 # The trailers an AI tool credits itself with, beside one whose key names the tool (`Claude-Session:`).
-ATTRIBUTION_KEYS = {"co-authored-by", "generated-by", "assisted-by"}
+ATTRIBUTION_KEY = re.compile(rf"co-authored-by|{CREDIT}", re.I)
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):(\s|$)")
 # A key of capitalised hyphenated words (`X-Foo-Bar`, `Change-Id`) is trailer-shaped whatever it says;
 # a lower-case one (`Self-tests:`, `best-effort:`) is prose unless an identity follows it.
@@ -100,7 +102,7 @@ def credits_a_tool(line: str) -> bool:
     if not match:
         return False
     key, value = match.group(1), line[match.end():]
-    if key.lower() not in ATTRIBUTION_KEYS:
+    if not ATTRIBUTION_KEY.fullmatch(key):
         return bool(re.search(TOOLS, key, re.I))
     name = re.sub(r"<[^>]*>", "", value)
     return bool(re.search(TOOLS, name, re.I) or re.search(TOOL_ADDRESS, value, re.I))
