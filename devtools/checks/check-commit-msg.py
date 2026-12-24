@@ -52,6 +52,8 @@ KNOWN_TRAILERS = {
     "suggested-by", "helped-by", "requested-by", "cc", "change-id", "fixes", "closes",
     "refs", "see-also", "generated-by", "assisted-by", "on-behalf-of",
 }
+# The trailers an AI tool credits itself with, beside one whose key names the tool (`Claude-Session:`).
+ATTRIBUTION_KEYS = {"co-authored-by", "generated-by", "assisted-by"}
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):(\s|$)")
 # A key of capitalised hyphenated words (`X-Foo-Bar`, `Change-Id`) is trailer-shaped whatever it says;
 # a lower-case one (`Self-tests:`, `best-effort:`) is prose unless an identity follows it.
@@ -89,8 +91,14 @@ def refuses_attribution(root: Path | None = None) -> bool:
 
 
 def credits_a_tool(line: str) -> bool:
-    """A trailer that names an AI tool (`Co-Authored-By: Claude ...`, `Claude-Session: ...`)."""
-    return bool(KEY.match(line) and re.search(TOOLS, line, re.I))
+    """An AI tool's own trailer: an attribution key crediting a tool by name (`Co-Authored-By: Claude ...`), or a
+    key that names one (`Claude-Session: ...`). An address does not count: a person may work at openai.com."""
+    match = KEY.match(line)
+    if not match:
+        return False
+    key, value = match.group(1), re.sub(r"<[^>]*>", "", line[match.end():])
+    credited = value if key.lower() in ATTRIBUTION_KEYS else key
+    return bool(re.search(TOOLS, credited, re.I))
 
 
 def branch() -> str:
