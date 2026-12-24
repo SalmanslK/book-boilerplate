@@ -195,6 +195,29 @@ class CommitMessageTests(unittest.TestCase):
         self.assertIn("Signed-off-by", found[0])
         self.assertNotIn("Co-Authored-By", found[0])
 
+    def test_a_trailer_that_only_mentions_a_tool_is_refused_where_attribution_is_allowed(self):
+        for line in ("Signed-off-by: Claude <claude@example.invalid>", "Fixes: cursor paging",
+                     "Reviewed-by: T <t@openai.com>", "Refs: the AI guide",
+                     "Co-Authored-By: T <t@openai.com>", "Reviewed-by: T <noreply@anthropic.com>",
+                     "Co-Authored-By: T <t@example.invalid>"):
+            found = commit_msg.problems(f"Add the widget\n\n{line}\n", "chore/x", None, False)
+            self.assertEqual(len(found), 1, line)
+            self.assertIn(line.split(":")[0], found[0])
+
+    def test_the_lines_ai_tools_add_pass_where_attribution_is_allowed(self):
+        for line in ("Co-Authored-By: Claude Opus <noreply@anthropic.com>",
+                     "Co-authored-by: Copilot <copilot@users.noreply.github.com>",
+                     "Co-authored-by: Cursor <cursoragent@cursor.com>",
+                     "Co-authored-by: aider (gpt-4) <noreply@example.invalid>",
+                     "Co-authored-by: opencode <noreply@opencode.ai>",
+                     "Co-Authored-By: CodeRabbit <noreply@coderabbit.ai>",
+                     "Co-Authored-By: Sonnet <noreply@anthropic.com>", "Co-Authored-By: <noreply@anthropic.com>",
+                     "Generated-by: ChatGPT", "Assisted-by: Claude",
+                     "Claude-Session: https://claude.ai/code/session_1"):
+            message = f"Add the widget\n\n{line}\n"
+            self.assertEqual(commit_msg.problems(message, "chore/x", None, False), [], line)
+            self.assertTrue(commit_msg.problems(message, "chore/x", None, True), line)
+
     def test_attribution_is_allowed_unless_the_project_refuses_it(self):
         with tempfile.TemporaryDirectory() as folder:
             config = Path(folder) / "devtools" / "factory" / "factory.toml"

@@ -255,3 +255,4 @@ One line per fixed defect: id, what it was, and the commit or release that fixed
 - **D220** — `devtools/README.md`'s CLI table called the read-only `sync-plan` a writer, and had no row for `fingerprint` or `fsd-page`. Fixed in v1.7.39.
 - **D221** — `devtools/README.md` said `check-commit-msg.py` allows no trailer, while the rules allow the AI attribution unless a project refuses it. Fixed in v1.7.39.
 - **D222** — `book verify` N22 called the template repository, and a 1.6+ Book with no lock yet, "a Book before 1.6"; it names which it is. Fixed in v1.7.39.
+- **D223** — with AI attribution allowed, `check-commit-msg.py` took any trailer that mentions a tool (`Fixes: cursor paging`); only a tool's own attribution passes. Fixed in `fix/commit-msg-attribution-keys`.

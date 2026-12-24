@@ -39,19 +39,23 @@ if _FACTORY is not None:
 import book_config  # noqa: E402
 
 SCISSORS = re.compile(r"^# -+ >8 -+$")
-TOOLS = r"(claude|anthropic|copilot|chatgpt|gpt|openai|cursor|gemini|codex|devin|\bai\b|bot\b|\[bot\])"
+TOOLS = r"(claude|anthropic|copilot|chatgpt|gpt|openai|cursor|gemini|codex|devin|opencode|coderabbit|\bai\b|bot\b|\[bot\])"
+# An address only a tool commits with, whatever name stands beside it (a model's, or none).
+TOOL_ADDRESS = r"noreply@anthropic\.com"
 # A line that credits a tool: a co-author, or a "Generated with …" footer. Prose that mentions one
 # mid-sentence ("the commit carried a Co-Authored-By: Claude trailer") is not attribution.
 ATTRIBUTION = re.compile(
     rf"^\W*((generated|assisted|written|authored|created|made) (with|by)\b.*{TOOLS}"
     rf"|co-authored-by:.*{TOOLS})"
-    r"|🤖|noreply@anthropic\.com", re.I | re.M)
+    rf"|🤖|{TOOL_ADDRESS}", re.I | re.M)
 # Trailer keys git and the usual tools write. Matched case-insensitively.
 KNOWN_TRAILERS = {
     "co-authored-by", "signed-off-by", "reviewed-by", "acked-by", "tested-by", "reported-by",
     "suggested-by", "helped-by", "requested-by", "cc", "change-id", "fixes", "closes",
     "refs", "see-also", "generated-by", "assisted-by", "on-behalf-of",
 }
+# The trailers an AI tool credits itself with, beside one whose key names the tool (`Claude-Session:`).
+ATTRIBUTION_KEYS = {"co-authored-by", "generated-by", "assisted-by"}
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9-]*):(\s|$)")
 # A key of capitalised hyphenated words (`X-Foo-Bar`, `Change-Id`) is trailer-shaped whatever it says;
 # a lower-case one (`Self-tests:`, `best-effort:`) is prose unless an identity follows it.
@@ -89,8 +93,17 @@ def refuses_attribution(root: Path | None = None) -> bool:
 
 
 def credits_a_tool(line: str) -> bool:
-    """A trailer that names an AI tool (`Co-Authored-By: Claude ...`, `Claude-Session: ...`)."""
-    return bool(KEY.match(line) and re.search(TOOLS, line, re.I))
+    """An AI tool's own trailer: an attribution key crediting a tool by name (`Co-Authored-By: Claude ...`), or a
+    key that names one (`Claude-Session: ...`). An address counts only when no person has it: one may work at
+    openai.com."""
+    match = KEY.match(line)
+    if not match:
+        return False
+    key, value = match.group(1), line[match.end():]
+    if key.lower() not in ATTRIBUTION_KEYS:
+        return bool(re.search(TOOLS, key, re.I))
+    name = re.sub(r"<[^>]*>", "", value)
+    return bool(re.search(TOOLS, name, re.I) or re.search(TOOL_ADDRESS, value, re.I))
 
 
 def branch() -> str:
