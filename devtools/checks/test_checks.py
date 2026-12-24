@@ -218,6 +218,19 @@ class CommitMessageTests(unittest.TestCase):
             self.assertEqual(commit_msg.problems(message, "chore/x", None, False), [], line)
             self.assertTrue(commit_msg.problems(message, "chore/x", None, True), line)
 
+    def test_a_hyphenated_credit_follows_the_projects_attribution_setting(self):
+        for line in ("Made-with: Cursor", "Made-With: Cursor", "Generated-with: Claude", "Written-by: ChatGPT",
+                     "Authored-by: Codex", "created-with: Copilot", "Assisted-with: Gemini"):
+            message = f"Add the widget\n\n{line}\n"
+            self.assertEqual(commit_msg.problems(message, "chore/x", None, False), [], line)
+            self.assertTrue(commit_msg.problems(message, "chore/x", None, True), line)
+        self.assertEqual(self.problems("Add the widget\n\nMade-with: care.\n"), [])
+        for prose in ("created-by columns hold the cursor", "Generated-by header is dropped from the OpenAI client",
+                      "Made-by-hand fixtures replace the cursor mocks"):
+            self.assertEqual(self.problems(f"Add the widget\n\n{prose}\n"), [], prose)
+        person = "Add the widget\n\nWritten-by: T <t@example.invalid>\n"
+        self.assertTrue(commit_msg.problems(person, "chore/x", None, False))
+
     def test_attribution_is_allowed_unless_the_project_refuses_it(self):
         with tempfile.TemporaryDirectory() as folder:
             config = Path(folder) / "devtools" / "factory" / "factory.toml"
