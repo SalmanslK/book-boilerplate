@@ -163,9 +163,9 @@ esac
 echo "Tier: $tier ($reason)"
 echo "Tier: $tier ($reason)" >> "$summary"
 if [ -n "$carried" ]; then
-    # This run writes its own Tier, Repository checks, Self-tests <folder> and AI files lines: only the build
-    # and test counts are carried.
-    grep -vE '^(Tier|Repository checks|Self-tests[^:]*|AI files):' "$counts" \
+    # This run writes its own Tier, Repository checks, Project steps, Self-tests <folder> and AI files lines: only
+    # the build and test counts are carried.
+    grep -vE '^(Tier|Repository checks|Project steps[^:]*|Self-tests[^:]*|AI files):' "$counts" \
         | sed -e 's/ (carried from [0-9a-f]*)$//' -e "s/\$/ (carried from ${carried%"${carried#????????????}"})/" >> "$summary"
 fi
 runs() { # runs <step's lowest tier>: whether this run reaches that step
@@ -176,7 +176,7 @@ runs() { # runs <step's lowest tier>: whether this run reaches that step
     esac
 }
 
-step "The book, skills, private data, protected paths, commit messages, task roll-up, plans, rules"
+step "The book, skills, private data, protected paths, commit messages, task roll-up, plans, rules, requirements"
 $py devtools/checks/check-book.py || fail "check-book.py"
 $py devtools/checks/check-skills.py || fail "check-skills.py"
 $py devtools/checks/check-private-data.py --tracked || fail "check-private-data.py --tracked"
@@ -187,6 +187,9 @@ $py devtools/checks/gen-task-rollup.py --check --base "$base" || fail "gen-task-
 # A branch that changes code is tied to a plan: it changes one, names one, or carries a Jira key one lists (Book D180).
 $py devtools/book.py plan-check --base "$base" || fail "book plan-check"
 $py devtools/checks/check-rules.py --check || fail "check-rules.py --check"
+# The requirements register against the source: each VERIFIED row's tests exist, and every id a test tag, a plan or
+# a defect names is a row. A Book with no register yet has nothing to check, and says so.
+$py devtools/checks/check-requirements.py || fail "check-requirements.py"
 # Every tracked file against [[code_rules]]: the allow-lists counted both ways, the required patterns present.
 $py devtools/checks/check-code-rules.py || fail "check-code-rules.py"
 # The packs' checks, where installed.
@@ -221,6 +224,11 @@ if [ -f devtools/checks/check-compose.py ]; then
     $py devtools/checks/check-compose.py || fail "check-compose.py"
 fi
 echo "Repository checks: passed" >> "$summary"
+# The project's own checks ([hooks] ci_extra), after the Book's: a failure stops the run (Book D97).
+project_steps="$(sh devtools/checks/project-steps.sh ci_extra)" \
+    || { printf '%s\n' "$project_steps"; fail "the project's own steps ([hooks] ci_extra)"; }
+printf '%s\n' "$project_steps"
+printf '%s\n' "$project_steps" | tail -n 1 >> "$summary"
 # Which files that steer the AI the branch changed: `book pr open` refuses a description without
 # this line when there are any, so an owner's approval is asked for before the merge.
 ai_line="$($py devtools/book.py ai-files --list --base "$base")" || fail "book ai-files --list ($ai_line)"

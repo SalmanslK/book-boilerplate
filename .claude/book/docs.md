@@ -165,7 +165,9 @@ The ledger is [`open-questions.md`](../../docs/open-questions.md).
 ## Requirements register
 
 `docs/requirements/<module>.md`, one per module: the FSD's requirements one row each, kept current while the
-work is done *[enforced: `check-book.py`, pre-commit + CI]*.
+work is done *[enforced: `check-book.py`, pre-commit + CI]*. Against the source, nothing run, each VERIFIED row's
+tests exist and every id a test tag, a plan or a defect names is a row *[enforced: `check-requirements.py`, CI]*;
+a stack's pack names its test tag in `[requirements] test_tags` (the dotnet pack: `[Trait("Requirement", "<id>")]`).
 
 - **One table**, `| Id | FSD | Requirement | Plan task | Tests | Status | Verified at | Note |`, and an
   *Untraced behaviour* table, `| Id | Code | What it does | Status | Note |`, for code no requirement asks for.
