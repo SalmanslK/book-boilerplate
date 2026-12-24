@@ -39,13 +39,15 @@ if _FACTORY is not None:
 import book_config  # noqa: E402
 
 SCISSORS = re.compile(r"^# -+ >8 -+$")
-TOOLS = r"(claude|anthropic|copilot|chatgpt|gpt|openai|cursor|gemini|codex|devin|\bai\b|bot\b|\[bot\])"
+TOOLS = r"(claude|anthropic|copilot|chatgpt|gpt|openai|cursor|gemini|codex|devin|opencode|coderabbit|\bai\b|bot\b|\[bot\])"
+# An address only a tool commits with, whatever name stands beside it (a model's, or none).
+TOOL_ADDRESS = r"noreply@anthropic\.com"
 # A line that credits a tool: a co-author, or a "Generated with …" footer. Prose that mentions one
 # mid-sentence ("the commit carried a Co-Authored-By: Claude trailer") is not attribution.
 ATTRIBUTION = re.compile(
     rf"^\W*((generated|assisted|written|authored|created|made) (with|by)\b.*{TOOLS}"
     rf"|co-authored-by:.*{TOOLS})"
-    r"|🤖|noreply@anthropic\.com", re.I | re.M)
+    rf"|🤖|{TOOL_ADDRESS}", re.I | re.M)
 # Trailer keys git and the usual tools write. Matched case-insensitively.
 KNOWN_TRAILERS = {
     "co-authored-by", "signed-off-by", "reviewed-by", "acked-by", "tested-by", "reported-by",
@@ -92,13 +94,16 @@ def refuses_attribution(root: Path | None = None) -> bool:
 
 def credits_a_tool(line: str) -> bool:
     """An AI tool's own trailer: an attribution key crediting a tool by name (`Co-Authored-By: Claude ...`), or a
-    key that names one (`Claude-Session: ...`). An address does not count: a person may work at openai.com."""
+    key that names one (`Claude-Session: ...`). An address counts only when no person has it: one may work at
+    openai.com."""
     match = KEY.match(line)
     if not match:
         return False
-    key, value = match.group(1), re.sub(r"<[^>]*>", "", line[match.end():])
-    credited = value if key.lower() in ATTRIBUTION_KEYS else key
-    return bool(re.search(TOOLS, credited, re.I))
+    key, value = match.group(1), line[match.end():]
+    if key.lower() not in ATTRIBUTION_KEYS:
+        return bool(re.search(TOOLS, key, re.I))
+    name = re.sub(r"<[^>]*>", "", value)
+    return bool(re.search(TOOLS, name, re.I) or re.search(TOOL_ADDRESS, value, re.I))
 
 
 def branch() -> str:
