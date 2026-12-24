@@ -45,6 +45,8 @@ checks_only = ["docs/**", "requirements/**", "**/*.md"]
 # Owners are Git-host account ids (`book pr whoami`). An empty list fails closed. Without a Bitbucket remote
 # `ai-files` reports N/A.
 [ai_files]
+# One maintainer: nobody else can approve, so no second reviewer is asked for (.claude/book/rules.md, Git).
+solo = true
 owners = [
     { name = "Boilerplate owner", account_id = "REPLACE_WITH_ACCOUNT_ID" },
 ]
