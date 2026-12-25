@@ -4,6 +4,11 @@ What a person does by hand when taking a release; the fixes themselves are in
 [`docs/defects.md`](docs/defects.md#fixed). Taking several releases at once, do each note's steps from the oldest
 up; where two notes disagree (1.7.0 keeps the `permissions` block, 1.7.4 deletes it), the newer one wins.
 
+**1.7.42** (book plugin v1.0.42): with `[commits] attribution = "refuse"`, `check-commit-msg.py` let through a credit written as a trailer (`Made-with: Cursor`, `Generated-with: Claude`); now a hyphenated credit is read as attribution, as "Made with" is, and with `"allow"` the capitalised `Made-With: Cursor` passes (D224). By hand:
+- `/book:upgrade` takes the check into the files the project never changed; nothing else to do.
+- With `"refuse"`, a commit message carrying such a trailer is refused from now on: drop the trailer.
+- One whose `.claude/settings.json` the upgrade keeps moves `ref` to `v1.0.42` by hand.
+
 **1.7.41** (book plugin v1.0.41): with `[commits] attribution = "allow"` (the default), `check-commit-msg.py` let through any trailer whose line mentions an AI tool, whatever its key (`Fixes: cursor paging`); now only a tool's own trailer passes: an attribution key (`Co-Authored-By:`) that credits a tool by name or by a tool's own no-reply address, or a key that names a tool (`Claude-Session:`) (D223). By hand:
 - `/book:upgrade` takes the check into the files the project never changed; nothing else to do.
 - A commit message that relied on another trailer naming a tool is refused from now on: drop the trailer.
