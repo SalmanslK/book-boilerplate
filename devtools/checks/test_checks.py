@@ -975,6 +975,22 @@ class HooksWithoutPythonTests(RepoTestCase):
         self.repo.write("devtools/factory/factory.toml", '[book]\n# check-test-setup.py is not used here\n')
         self.assertNotIn("is declined", self.hook("pre-commit", env).stderr)
 
+    def test_a_pre_commit_extra_step_that_reads_stdin_does_not_eat_the_rest(self):
+        # The step list feeds the hook's loop on stdin: a step that reads stdin (`cat`) must get its own
+        # empty one, or it swallows the steps after it and they never run.
+        env = self.python_stubs(0)
+        for name in ("python3", "python"):
+            stub = self.bin / name
+            stub.write_text('#!/bin/sh\ncase "$*" in *hooks.pre_commit_extra*) echo \'["a.sh", "b.sh"]\'; exit 0 ;; esac\n'
+                            '[ "$1" = -c ] && exec "' + Path(sys.executable).as_posix() + '" "$@"\nexit 0\n',
+                            encoding="utf-8", newline="\n")
+            stub.chmod(0o755)
+        self.repo.write("a.sh", "cat\n")
+        self.repo.write("b.sh", "echo second ran\n")
+        done = self.hook("pre-commit", env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("second ran", done.stdout)
+
     def test_commit_msg_refuses(self):
         message = self.repo.write("msg.txt", "Add the widget\n", add=False)
         done = self.hook("commit-msg", self.python_stubs(1), str(message))
